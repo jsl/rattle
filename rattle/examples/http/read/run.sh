@@ -136,6 +136,63 @@ suffix -
 end
 '
 
+# The printer of `read` has no contract, so only these tests say that it prints a part byte for byte. In the next
+# requests each part has every byte that the grammar lets stand in it: a method and a field's name are a token, a
+# target is visible ASCII, and a value is visible ASCII, space, tab and 0x80 to 0xff, with no blank at either end.
+# The first request has each of these sets once. The second repeats them: the value is then over 200000 bytes long
+# and each other part over 1000. The expected hex is what od makes of the same bytes.
+# bytes FIRST LAST: the bytes with these values
+bytes() {
+    local byte
+    for ((byte = $1; byte <= $2; byte++)); do
+        printf "\\x$(printf '%02x' "$byte")"
+    done
+}
+# repeat COUNT FILE: the file, that many times
+repeat() {
+    local i
+    for ((i = 0; i < $1; i++)); do cat "$2"; done
+}
+printf '%s' '!#$%&'\''*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz' > token
+bytes 33 126 > visible
+{ cat visible; printf ' \t'; bytes 128 255; } > field_bytes
+for copies in '1 1 1 1' '14 11 14 900'; do
+    read -r methods targets names values <<< "$copies"
+    repeat "$methods" token > method
+    repeat "$targets" visible > target
+    repeat "$names" token > name
+    repeat "$values" field_bytes > value
+    { cat method; printf ' '; cat target; printf ' HTTP/1.0\r\n'; cat name; printf ': '; cat value; printf '\r\n\r\n'; } \
+        > input
+    expect 0 "status complete
+method $(hex < method)
+target $(hex < target)
+version 1 0
+fields 1
+field $(hex < name) $(hex < value)
+consumed $(wc -c < input)
+suffix_len 0
+suffix -
+end
+"
+done
+
+# A request as a browser might send it: capitals and ':' in the target and the values, small letters in the method,
+# and a byte above ASCII.
+printf 'get /A?B=%%41 HTTP/1.1\r\nHost: Example.COM:8080\r\nUser-Agent: Mozilla/5.0 (X11) \x80\r\n\r\n' > input
+expect 0 "status complete
+method $(printf 'get' | hex)
+target $(printf '/A?B=%%41' | hex)
+version 1 1
+fields 2
+field $(printf 'Host' | hex) $(printf 'Example.COM:8080' | hex)
+field $(printf 'User-Agent' | hex) $(printf 'Mozilla/5.0 (X11) \x80' | hex)
+consumed 82
+suffix_len 0
+suffix -
+end
+"
+
 # Refused for its syntax, and for the rule for the Host field.
 printf 'GET / HTTP/1.1\nHost: a\r\n\r\n' > input
 expect 1 'status refused
@@ -146,9 +203,9 @@ expect 1 'status refused
 end
 '
 
-# An empty method or target, a byte that does not belong, a version that is not two digits, LF or CR alone, no
-# colon or name, a name that is close to Host, and a value of Host that no name or address has. Some do not end
-# a line. Each text is a format of printf.
+# An empty method or target, a byte that does not belong, a version that is not HTTP/ and two digits, http in small
+# letters, LF or CR alone, no colon or name, a name that is close to Host, a value of Host that no name or address
+# has, and two Host fields. Some do not end a line. Each text is a format of printf.
 for text in \
     ' / HTTP/1.0\r\n\r\n' \
     'GET  HTTP/1.0\r\n\r\n' \
