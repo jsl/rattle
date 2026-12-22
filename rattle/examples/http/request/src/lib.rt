@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reads the parts of the head of an HTTP/1.1 request, proved against the grammar in `../grammar`.
+//! Reads the head of an HTTP/1.1 request, proved against `request` of the grammar in `../grammar`, the rule
+//! for the `Host` field included.
 //!
-//! It reads the whole head, from the request line to the empty line, and `host_rule` checks the grammar's
-//! rule for the Host field. The readers copy no text of the input: the parts of a head are given as offsets into
-//! it, and the version as its two numbers. `read_head` and `read_request_line` read from the start of the
-//! input, `read_field` and `read_version` from a given offset.
+//! `parse` is the entry point. It reads at the start of the input and leaves what follows the head alone. The
+//! parts of a head are given as offsets into the input, and the version as its two numbers. What each result
+//! means is in the clauses of `parse`; `proofs/Request.antt` states them in the words of the grammar.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -15,3 +15,78 @@ pub mod head;
 pub mod host;
 pub mod line;
 pub mod start;
+
+use crate::host::host_rule;
+pub use crate::head::{Parsed, Request};
+use crate::head::read_head;
+
+/// Reads the request head at the start of the input.
+pub fn parse(input: &[u8]) -> Parsed
+    ensures gives_request {
+        (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
+        → specs.request input.now
+          ≡ Some (specs.head_of input.now request, drop request.length input.now)
+    }
+    ensures bounds {
+        (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
+        → specs.InBounds request (length input.now) × specs.InPlace request (length input.now)
+    }
+    ensures sound {
+        (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
+        → specs.IsRequest (take request.length input.now) (specs.head_of input.now request)
+          × (input.now ≡ take request.length input.now ++ drop request.length input.now)
+    }
+    ensures complete {
+        (front rest : List ℕ) (wanted : specs.Head)
+        → input.now ≡ front ++ rest
+        → specs.IsRequest front wanted
+        → (request : types.head-Request)
+          × (result ≡ types.head-Parsed.Complete request)
+          × (specs.head_of input.now request ≡ wanted)
+          × (request.length ≡ length front)
+          × (drop request.length input.now ≡ rest)
+    }
+    ensures unique {
+        (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
+        → (front rest : List ℕ) (wanted : specs.Head)
+        → input.now ≡ front ++ rest
+        → specs.IsRequest front wanted
+        → (wanted ≡ specs.head_of input.now request) × (rest ≡ drop request.length input.now)
+    }
+    ensures unread {
+        ((request : types.head-Request) → result ≢ types.head-Parsed.Complete request)
+        ↔ (specs.request input.now ≡ None)
+    }
+    ensures no_prefix {
+        (specs.request input.now ≡ None) ↔ specs.NoRequest input.now
+    }
+    ensures refused {
+        result ≡ types.head-Parsed.Refused
+        → (more : List ℕ) → specs.request (input.now ++ more) ≡ None
+    }
+    ensures incomplete {
+        result ≡ types.head-Parsed.Incomplete
+        → (specs.request input.now ≡ None)
+          × (specs.head input.now ≡ None)
+          × ((more : List ℕ) × (found : specs.Head) × specs.IsHead (input.now ++ more) found)
+    }
+{
+    parse_at(input)
+}
+
+/// `parse`, with all that it says in one clause.
+fn parse_at(input: &[u8]) -> Parsed
+    ensures outcome { specs.ParseOutcome input.now result }
+{
+    match read_head(input) {
+        Parsed::Complete(request) => {
+            if host_rule(input, &request) {
+                Parsed::Complete(request)
+            } else {
+                Parsed::Refused
+            }
+        }
+        Parsed::Incomplete => Parsed::Incomplete,
+        Parsed::Refused => Parsed::Refused,
+    }
+}
