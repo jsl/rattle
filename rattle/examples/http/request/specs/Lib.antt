@@ -8,10 +8,10 @@ from RattleHttp.Grammar use
     Field, Head, IsHead, IsTarget, IsToken, is_blank, is_field_byte, is_tchar, is_vchar
 from RattleHttp.Reading use field_line, head, version
 from Rattle.request.types use
-    bytes-Class, bytes-Span, line-Field, line-Line, start-RequestLine,
+    bytes-Class, bytes-Span, head-Parsed, head-Request, line-Field, line-Line, start-RequestLine,
     start-Start, start-Version
 from std.Bool use Bool
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Option use none, some
 from std.Path use ◌≡◌
@@ -111,3 +111,44 @@ abbrev pub LineStart : List ℕ → start-Start → Type 0
 LineStart input (start-Start.Read line next) = LineRead input line next
 LineStart input start-Start.Incomplete = MayGoOn input
 LineStart input start-Start.Refused = (more : List ℕ) → head (input ++ more) ≡ none
+
+-- ---- the head
+
+-- the head that was read, as the grammar writes a head
+abbrev pub head_of : List ℕ → head-Request → Head
+head_of input request =
+    record {
+      method = bytes_of input request.method;
+      target = bytes_of input request.target;
+      major = request.major;
+      minor = request.minor;
+      fields = map (field_of input) request.fields;
+    }
+
+-- Fields that stand one after another between `low` and `high`, each with its name before its value.
+abbrev pub Ordered : ℕ → List line-Field → ℕ → Type 0
+Ordered low [] high = low ≤ high
+Ordered low (field ∷ later) high =
+    low ≤ field.name.start
+    × field.name.start < field.name.end
+    × field.name.end < field.value.start
+    × field.value.start ≤ field.value.end
+    × Ordered (suc field.value.end) later high
+
+-- The spans of a head stand in the order of its parts, all within the bytes that the head takes.
+abbrev pub InPlace : head-Request → ℕ → Type 0
+InPlace request size =
+    request.method.start ≡ 0
+    × request.method.start < request.method.end
+    × request.method.end < request.target.start
+    × request.target.start < request.target.end
+    × Ordered request.target.end request.fields request.length
+    × 0 < request.length
+    × request.length ≤ size
+
+abbrev pub HeadOutcome : List ℕ → head-Parsed → Type 0
+HeadOutcome input (head-Parsed.Complete request) =
+    (head input ≡ some (head_of input request, drop request.length input))
+    × InPlace request (length input)
+HeadOutcome input head-Parsed.Incomplete = MayGoOn input
+HeadOutcome input head-Parsed.Refused = (more : List ℕ) → head (input ++ more) ≡ none

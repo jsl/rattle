@@ -2,12 +2,14 @@
 
 //! Reads the parts of the head of an HTTP/1.1 request, proved against the grammar in `../grammar`.
 //!
-//! So far it reads the request line and one field line. Every reader takes the whole input and an offset into it, gives offsets
+//! It reads the whole head, from the request line to the empty line. It does not apply the grammar's rule
+//! for the Host field. Every reader takes the whole input and an offset into it, gives offsets
 //! back, and copies nothing.
 
 #![targets("x86_64-linux")]
 #![total]
 
 pub mod bytes;
+pub mod head;
 pub mod line;
 pub mod start;

@@ -3,10 +3,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Fields
 pub mod Shapes
 pub mod Slices
 pub mod Starts
 pub mod Theorems
+pub mod Wholes
 
 use Rattle.request.crate.needs as needs
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -22,16 +24,22 @@ from Rattle.request.crate.proofs.Slices use
     after_differs, drop_split, left_at_end, left_skip, left_stay, run_all, run_stops, span_empty, span_length, span_one,
     span_split, stops_back, stops_front, taken_of_left
 from Rattle.request.crate.proofs.Theorems use read_is_complete, read_is_sound, unread_is_none
+from Rattle.request.crate.proofs.Fields use
+    between, head_ends, head_stuck, line_to_end, lines_snoc, map_snoc, ordered_snoc, ordered_wider,
+    short_no_line, started_grown, whole_head
 from Rattle.request.crate.proofs.Starts use
     after_short, cut_at, goes_on, grown, head_bad_end, head_bad_method, head_bad_target,
     head_bad_version, method_is_token, no_space_in_nothing, other_is_no_space, run_is_target, started,
     target_and_slash, token_and_a, not_digit, version_bad_dot, version_bad_major, version_bad_minor, version_bad_start,
     version_ends_at_dot, version_ends_at_major, version_ends_at_minor
+from Rattle.request.crate.proofs.Wholes use
+    parsed_complete, parsed_incomplete, parsed_refused, parsed_sound, parsed_unread
 from Rattle.request.specs use
-    All, LineStart, Stops, VersionOutcome, after, bytes_of, field_line, has,
+    All, LineStart, Ordered, Stops, VersionOutcome, after, bytes_of, crlf, field_line, field_of, has,
     head, left, number, span, taken
-from RattleHttp.Grammar use IsTarget, IsToken, is_vchar
+from RattleHttp.Grammar use AreFieldLines, IsTarget, IsToken, is_vchar
 from RattleHttp.Reading use version
+from std.List use map
 from Rattle.request.types use bytes-Class
 from RattleHttp.Runs use all_append, all_of_append
 from RattleHttp.Grammar use is_blank, is_field_byte, is_tchar
@@ -484,6 +492,30 @@ line-field_at-returns-clause-outcome known =
         trimmed_.within.1,
         omega (trimmed_.within.2, two),
         omega (matched.1, two)))
+
+-- ---- what `read_head` says, from what `head_at` found
+
+pub head-read_head-returns-clause-unread {𝓁} : needs.head-read_head-returns-clause-unread-goal {𝓁}
+head-read_head-returns-clause-unread known =
+    parsed_unread known.args.input.now known.head_at.result known.head_at.ensures.outcome
+
+pub head-read_head-returns-clause-refused {𝓁} : needs.head-read_head-returns-clause-refused-goal {𝓁}
+head-read_head-returns-clause-refused known =
+    parsed_refused known.args.input.now known.head_at.result known.head_at.ensures.outcome
+
+pub head-read_head-returns-clause-incomplete {𝓁}
+    : needs.head-read_head-returns-clause-incomplete-goal {𝓁}
+head-read_head-returns-clause-incomplete known =
+    parsed_incomplete known.args.input.now known.head_at.result known.head_at.ensures.outcome
+
+pub head-read_head-returns-clause-sound {𝓁} : needs.head-read_head-returns-clause-sound-goal {𝓁}
+head-read_head-returns-clause-sound known =
+    parsed_sound known.args.input.now known.head_at.result known.head_at.ensures.outcome
+
+pub head-read_head-returns-clause-complete {𝓁}
+    : needs.head-read_head-returns-clause-complete-goal {𝓁}
+head-read_head-returns-clause-complete known =
+    parsed_complete known.args.input.now known.head_at.result known.head_at.ensures.outcome
 
 -- ---- the version
 
@@ -1073,3 +1105,198 @@ start-read_request_line-returns-clause-outcome known =
       omega (known.if-target_end-target_start.is, known.scan-target_end.ensures.within.0),
       omega (known.version_start.is, known.version_end.is),
       omega (matched.1))
+
+-- ---- the field lines and the whole head
+
+-- The input, split where the loop stands.
+loop_shape : (input name target : List ℕ) (major minor from_ at : ℕ)
+    → input ≡ started name target major minor (drop from_ input)
+    → from_ ≤ at
+    → input ≡ started name target major minor (span input from_ at ++ drop at input)
+loop_shape input name target major minor from_ at is ordered =
+    is ∙ ap (λ text. started name target major minor text) (drop_split input from_ at ordered)
+
+pub head-head_at-returns-in-Short-clause-outcome {𝓁}
+    : needs.head-head_at-returns-in-Short-clause-outcome-goal {𝓁}
+head-head_at-returns-in-Short-clause-outcome known =
+    let input = known.args.input.now in
+    let from_ = known.in-Read.field-1 in
+    let at = known.lines.at in
+    let line = subst (LineStart input) known.in-Read.is known.read_request_line.ensures.outcome in
+    let request = known.in-Read.field-0 in
+    let name = bytes_of input request.method in
+    let target = bytes_of input request.target in
+    let front = span input from_ at in
+    let tail = drop at input in
+    let fields = map (field_of input) known.lines.fields in
+    let shape : input ≡ started name target request.major request.minor (front ++ tail) =
+      loop_shape input name target request.major request.minor from_ at line.0
+        known.lines.invariant.0 in
+    let cut = known.literal.ensures.short known.in-Short.is in
+    let missing = cut.0 in
+    let none_ : head input ≡ None =
+      ap head shape
+      ∙ head_stuck name target request.major request.minor front fields tail line.1 line.2 line.3
+          line.4 known.lines.invariant.2 (after_short [ 13, 10 ] tail missing cut.1 cut.2)
+          (short_no_line tail missing cut.1) in
+    let further : input ++ missing
+        ≡ started name target request.major request.minor (front ++ crlf) =
+      ap (λ text. text ++ missing) shape
+      ∙ started_grown name target request.major request.minor (front ++ tail) missing
+      ∙ ap (λ text. started name target request.major request.minor text)
+          (append_assoc front tail missing ∙ ap (λ text. front ++ text) cut.1) in
+    (none_, (missing,
+      record {
+        method = name;
+        target = target;
+        major = request.major;
+        minor = request.minor;
+        fields = fields;
+      },
+      rw further
+        (whole_head name target request.major request.minor front fields line.1 line.2 line.3 line.4
+          known.lines.invariant.2)))
+
+pub head-head_at-returns-in-Incomplete-2-clause-outcome {𝓁}
+    : needs.head-head_at-returns-in-Incomplete-2-clause-outcome-goal {𝓁}
+head-head_at-returns-in-Incomplete-2-clause-outcome known =
+    let input = known.args.input.now in
+    let from_ = known.in-Read.field-1 in
+    let at = known.lines.at in
+    let line = subst (LineStart input) known.in-Read.is known.read_request_line.ensures.outcome in
+    let request = known.in-Read.field-0 in
+    let name = bytes_of input request.method in
+    let target = bytes_of input request.target in
+    let front = span input from_ at in
+    let tail = drop at input in
+    let fields = map (field_of input) known.lines.fields in
+    let shape : input ≡ started name target request.major request.minor (front ++ tail) =
+      loop_shape input name target request.major request.minor from_ at line.0
+        known.lines.invariant.0 in
+    let no_end : after crlf tail ≡ None =
+      rw append-nil at (known.literal.ensures.differs known.in-Differs.is []) in
+    let no_line : field_line tail ≡ None =
+      known.read_field.ensures.unread (inl known.in-Incomplete-read_field.is) in
+    let none_ : head input ≡ None =
+      ap head shape
+      ∙ head_stuck name target request.major request.minor front fields tail line.1 line.2 line.3
+          line.4 known.lines.invariant.2 no_end no_line in
+    let later = known.read_field.ensures.incomplete known.in-Incomplete-read_field.is in
+    let goes : field_line (tail ++ later.0) ≢ None =
+      λ nothing. later.1
+        (ap field_line (drop_more input at later.0 known.lines.invariant.1) ∙ nothing) in
+    let ended = line_to_end tail later.0 no_line goes in
+    let missing = ended.0 in
+    let text = ended.1 in
+    let field = ended.2 in
+    let more : List ℕ = missing ++ [ 13, 10 ] in
+    let all : List ℕ = front ++ (text ++ crlf) in
+    let further : input ++ more
+        ≡ started name target request.major request.minor (all ++ crlf) =
+      ap (λ it. it ++ more) shape
+      ∙ started_grown name target request.major request.minor (front ++ tail) more
+      ∙ ap (λ it. started name target request.major request.minor it)
+          (append_assoc front tail more
+            ∙ ap (λ it. front ++ it)
+                (sym (append_assoc tail missing [ 13, 10 ]) ∙ ap (λ it. it ++ crlf) ended.3)
+            ∙ sym (append_assoc front (text ++ crlf) crlf)) in
+    (none_, (more,
+      record {
+        method = name;
+        target = target;
+        major = request.major;
+        minor = request.minor;
+        fields = fields ++ [ field ];
+      },
+      rw further
+        (whole_head name target request.major request.minor all (fields ++ [ field ]) line.1 line.2
+          line.3 line.4 (lines_snoc front fields text field known.lines.invariant.2 ended.4))))
+
+pub head-head_at-returns-in-Refused-2-clause-outcome {𝓁}
+    : needs.head-head_at-returns-in-Refused-2-clause-outcome-goal {𝓁}
+head-head_at-returns-in-Refused-2-clause-outcome known more =
+    let input = known.args.input.now in
+    let from_ = known.in-Read.field-1 in
+    let at = known.lines.at in
+    let line = subst (LineStart input) known.in-Read.is known.read_request_line.ensures.outcome in
+    let request = known.in-Read.field-0 in
+    let name = bytes_of input request.method in
+    let target = bytes_of input request.target in
+    let front = span input from_ at in
+    let tail = drop at input in
+    let fields = map (field_of input) known.lines.fields in
+    let shape : input ≡ started name target request.major request.minor (front ++ tail) =
+      loop_shape input name target request.major request.minor from_ at line.0
+        known.lines.invariant.0 in
+    let no_line : field_line (tail ++ more) ≡ None =
+      sym (ap field_line (drop_more input at more known.lines.invariant.1))
+      ∙ known.read_field.ensures.refused known.in-Refused-read_field.is more in
+    let further : input ++ more
+        ≡ started name target request.major request.minor (front ++ (tail ++ more)) =
+      ap (λ it. it ++ more) shape
+      ∙ started_grown name target request.major request.minor (front ++ tail) more
+      ∙ ap (λ it. started name target request.major request.minor it)
+          (append_assoc front tail more) in
+    ap head further
+      ∙ head_stuck name target request.major request.minor front fields (tail ++ more) line.1 line.2
+          line.3 line.4 known.lines.invariant.2
+          (known.literal.ensures.differs known.in-Differs.is more) no_line
+
+pub head-head_at-lines-preserved {𝓁} : needs.head-head_at-lines-preserved-goal {𝓁}
+head-head_at-lines-preserved known =
+    let input = known.args.input.now in
+    let from_ = known.in-Read.field-1 in
+    let at = known.lines.at in
+    let next = known.in-Read-read_field.field-1 in
+    let field = known.in-Read-read_field.field-0 in
+    let read = known.read_field.ensures.read field next known.in-Read-read_field.is in
+    let sound = known.read_field.ensures.sound field next known.in-Read-read_field.is in
+    let text = sound.0 in
+    let ordered : at ≤ next =
+      omega (read.1.0, read.1.1, read.1.2, read.1.3, read.1.4) in
+    let taken_ : span input at next ≡ text ++ crlf =
+      between input at next (text ++ crlf) ordered
+        (sound.1 ∙ sym (append_assoc text crlf (drop next input))) in
+    let grown_ : span input from_ next ≡ span input from_ at ++ (text ++ crlf) =
+      span_split input from_ at next known.lines.invariant.0 ordered read.1.5
+      ∙ ap (λ it. span input from_ at ++ it) taken_ in
+    let fields = map (field_of input) known.lines.fields in
+    let added : map (field_of input) known.borrow-push.new
+        ≡ fields ++ [ field_of input field ] =
+      ap (map (field_of input)) known.push.ensures.value
+      ∙ map_snoc (field_of input) known.lines.fields field in
+    let are : AreFieldLines (span input from_ next) (map (field_of input) known.borrow-push.new) =
+      rw (grown_, added)
+        (lines_snoc (span input from_ at) fields text (field_of input field)
+          known.lines.invariant.2 sound.2) in
+    let in_order : Ordered known.in-Read.field-0.target.end known.borrow-push.new next =
+      subst (λ it. Ordered known.in-Read.field-0.target.end it next) (sym known.push.ensures.value)
+        (ordered_snoc known.in-Read.field-0.target.end known.lines.fields field at next
+          (length input) known.lines.invariant.3 read.1) in
+    (omega (known.lines.invariant.0, ordered), read.1.5, are, in_order)
+
+pub head-head_at-returns-clause-outcome {𝓁} : needs.head-head_at-returns-clause-outcome-goal {𝓁}
+head-head_at-returns-clause-outcome known =
+    let input = known.args.input.now in
+    let from_ = known.in-Read.field-1 in
+    let at = known.lines.at in
+    let line = subst (LineStart input) known.in-Read.is known.read_request_line.ensures.outcome in
+    let request = known.in-Read.field-0 in
+    let name = bytes_of input request.method in
+    let target = bytes_of input request.target in
+    let front = span input from_ at in
+    let fields = map (field_of input) known.lines.fields in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let ended : drop at input ≡ crlf ++ drop (at + 2) input = matched.0 in
+    let shape : input
+        ≡ started name target request.major request.minor (front ++ (crlf ++ drop (at + 2) input)) =
+      loop_shape input name target request.major request.minor from_ at line.0
+        known.lines.invariant.0
+      ∙ ap (λ it. started name target request.major request.minor (front ++ it)) ended in
+    (ap head shape
+        ∙ head_ends name target request.major request.minor front fields (drop (at + 2) input)
+            line.1 line.2 line.3 line.4 known.lines.invariant.2,
+      (line.5, line.6, line.7, line.8,
+        ordered_wider request.target.end known.lines.fields at (at + 2) known.lines.invariant.3
+          omega,
+        omega, omega (matched.1)))
