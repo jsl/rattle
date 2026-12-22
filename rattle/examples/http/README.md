@@ -114,7 +114,7 @@ The web stack's parser, [`stack/http`](../../../stack/http/README.md), reads a h
 - What fields mean. Apart from `Host`, it doesn't look at `Content-Length` or `Transfer-Encoding`. So nothing is said yet about where the body ends, which is the other half of request smuggling.
 - Limits on the size of a head. A server needs one.
 - Responses.
-- The server that runs. The web stack's server still reads HTTP/1.1 requests with [`stack/http`](../../../stack/http/README.md). Nothing here proves anything of that parser or of the server: the list of heads above is what ties its tests to the grammar, for those heads only.
+- The server that runs. The web stack's server reads HTTP/1.1 requests with [`stack/http`](../../../stack/http/README.md), which has its own reader and its own proof, described above, and does not use `request::parse`. Nothing here proves anything of the rest of that crate or of the server.
 
 ## Checking it
 
