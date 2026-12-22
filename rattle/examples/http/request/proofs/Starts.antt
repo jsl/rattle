@@ -1,0 +1,302 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `head` and `version` make of each shape of text that the readers of a request line tell apart. Nothing
+-- here is about a goal.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.request.specs use MayGoOn, number
+from RattleHttp.Grammar use
+    All, Head, IsHead, IsTarget, IsToken, Stops, crlf, is_digit, is_tchar, is_vchar, joined
+from RattleHttp.Reading use after, and_then, digit, field_lines, head, left, run, taken, version
+from RattleHttp.Runs use after_complete, all_append, digit_complete, run_complete
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.request.crate.proofs.Slices use drop_split, run_all, span_length
+from Rattle.request.specs use span
+from native.Bool use eqb
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The request line with its CRLF, and then `more`.
+abbrev pub started : List ℕ → List ℕ → ℕ → ℕ → List ℕ → List ℕ
+started method target major minor more =
+    method ++ (32 ∷ (target ++ (32 ∷ (number major minor ++ (13 ∷ (10 ∷ more))))))
+
+-- ---- a text that ends inside a fixed one
+
+pub after_short : (start text missing : List ℕ)
+    → text ++ missing ≡ start
+    → missing ≢ []
+    → after start text ≡ none
+unfolding after
+after_short [] [] missing is some_ = absurd (some_ is)
+after_short [] (x ∷ text) missing is some_ = absurd (cc only is)
+after_short (x ∷ start) [] missing is some_ = refl
+after_short (x ∷ start) (y ∷ text) missing is some_ =
+    let same : y ≡ x = cc only is in
+    let later : text ++ missing ≡ start = cc only is in
+    grind (after_short start text missing later some_)
+
+-- ---- versions that are none
+
+pub version_bad_start : (text : List ℕ) → after [ 72, 84, 84, 80, 47 ] text ≡ none → version text ≡ none
+unfolding version and_then
+version_bad_start text is = rw is refl
+
+version_from : (more : List ℕ)
+    → after [ 72, 84, 84, 80, 47 ] (72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ more))))) ≡ some more
+version_from more = after_complete [ 72, 84, 84, 80, 47 ] more
+
+digit_none : (x : ℕ) (more : List ℕ) → is_digit x ≡ false → digit (x ∷ more) ≡ none
+unfolding digit
+digit_none x more is = rw is refl
+
+dot_none : (x : ℕ) (more : List ℕ) → x ≢ 46 → after [ 46 ] (x ∷ more) ≡ none
+unfolding after
+dot_none x more other =
+    let not_it : eqb 46 x ≡ false = grind only (other) in
+    rw not_it refl
+
+pub version_bad_major : (x : ℕ) (more : List ℕ) → is_digit x ≡ false
+    → version (72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ (x ∷ more)))))) ≡ none
+unfolding version and_then
+version_bad_major x more is = rw (version_from (x ∷ more), digit_none x more is) refl
+
+pub version_bad_dot : (major x : ℕ) (more : List ℕ) → major < 10 → x ≢ 46
+    → version (72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ ((48 + major) ∷ (x ∷ more))))))) ≡ none
+unfolding version and_then
+version_bad_dot major x more small other =
+    rw (version_from ((48 + major) ∷ (x ∷ more)), digit_complete major (x ∷ more) small,
+        dot_none x more other) refl
+
+pub version_bad_minor : (major x : ℕ) (more : List ℕ) → major < 10 → is_digit x ≡ false
+    → version (72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ ((48 + major) ∷ (46 ∷ (x ∷ more)))))))) ≡ none
+unfolding version and_then
+version_bad_minor major x more small is =
+    rw (version_from ((48 + major) ∷ (46 ∷ (x ∷ more))), digit_complete major (46 ∷ (x ∷ more)) small,
+        after_complete [ 46 ] (x ∷ more), digit_none x more is) refl
+
+-- ---- versions that the input ends inside
+
+pub version_ends_at_major : version [ 72, 84, 84, 80, 47 ] ≡ none
+unfolding version and_then digit
+version_ends_at_major = rw (version_from []) refl
+
+pub version_ends_at_dot : (major : ℕ) → major < 10
+    → version [ 72, 84, 84, 80, 47, 48 + major ] ≡ none
+unfolding version and_then after
+version_ends_at_dot major small = rw (digit_complete major [] small) refl
+
+pub version_ends_at_minor : (major : ℕ) → major < 10
+    → version [ 72, 84, 84, 80, 47, 48 + major, 46 ] ≡ none
+unfolding version and_then digit
+version_ends_at_minor major small =
+    rw (version_from [ 48 + major, 46 ], digit_complete major [ 46 ] small, after_complete [ 46 ] [])
+      refl
+
+-- ---- heads that are none
+
+space_is_no_token : is_tchar 32 ≡ false
+unfolding is_tchar
+space_is_no_token = refl
+
+-- No method, or a method that no space follows.
+pub head_bad_method : (name tail : List ℕ)
+    → All is_tchar name
+    → Stops is_tchar tail
+    → (name ≡ []) ⊎ (after [ 32 ] tail ≡ none)
+    → head (name ++ tail) ≡ none
+unfolding head and_then run taken
+head_bad_method [] [] token stops why = refl
+head_bad_method [] (x ∷ tail) token stops why = rw stops refl
+head_bad_method (y ∷ name) tail token stops (inl empty) = absurd (cc only empty)
+head_bad_method (y ∷ name) tail token stops (inr no_space) =
+    rw (run_complete is_tchar (y ∷ name) tail (λ empty. cc only empty) token stops, no_space) refl
+
+no_target : (tail : List ℕ) → Stops is_vchar tail → run is_vchar tail ≡ none
+unfolding run taken
+no_target [] stops = refl
+no_target (x ∷ tail) stops = rw stops refl
+
+-- No target, or a target that no space follows.
+pub head_bad_target : (name target tail : List ℕ)
+    → IsToken name
+    → All is_vchar target
+    → Stops is_vchar tail
+    → (target ≡ []) ⊎ (after [ 32 ] tail ≡ none)
+    → head (name ++ (32 ∷ (target ++ tail))) ≡ none
+unfolding head and_then
+head_bad_target name [] tail named visible stops why =
+    rw (run_complete is_tchar name (32 ∷ tail) named.0 named.1 space_is_no_token,
+        after_complete [ 32 ] tail, no_target tail stops) refl
+head_bad_target name (y ∷ target) tail named visible stops (inl empty) = absurd (cc only empty)
+head_bad_target name (y ∷ target) tail named visible stops (inr no_space) =
+    rw (run_complete is_tchar name (32 ∷ ((y ∷ target) ++ tail)) named.0 named.1 space_is_no_token,
+        after_complete [ 32 ] ((y ∷ target) ++ tail),
+        run_complete is_vchar (y ∷ target) tail (λ empty. cc only empty) visible stops, no_space)
+      refl
+
+pub head_bad_version : (name target tail : List ℕ)
+    → IsToken name
+    → IsTarget target
+    → version tail ≡ none
+    → head (name ++ (32 ∷ (target ++ (32 ∷ tail)))) ≡ none
+unfolding head and_then
+head_bad_version name target tail named aimed none_ =
+    rw (run_complete is_tchar name (32 ∷ (target ++ (32 ∷ tail))) named.0 named.1 space_is_no_token,
+        after_complete [ 32 ] (target ++ (32 ∷ tail)),
+        run_complete is_vchar target (32 ∷ tail) aimed.0 aimed.1 refl, after_complete [ 32 ] tail,
+        none_)
+      refl
+
+number_reads : (major minor : ℕ) (rest : List ℕ) → major < 10 → minor < 10
+    → version (number major minor ++ rest) ≡ some ((major, minor), rest)
+unfolding version and_then
+number_reads major minor rest first second =
+    rw (version_from ((48 + major) ∷ (46 ∷ ((48 + minor) ∷ rest))),
+        digit_complete major (46 ∷ ((48 + minor) ∷ rest)) first,
+        after_complete [ 46 ] ((48 + minor) ∷ rest), digit_complete minor rest second)
+      refl
+
+-- Something other than CRLF follows the version.
+pub head_bad_end : (name target : List ℕ) (major minor : ℕ) (tail : List ℕ)
+    → IsToken name
+    → IsTarget target
+    → major < 10
+    → minor < 10
+    → after [ 13, 10 ] tail ≡ none
+    → head (name ++ (32 ∷ (target ++ (32 ∷ (number major minor ++ tail))))) ≡ none
+unfolding head and_then
+head_bad_end name target major minor tail named aimed first second no_end =
+    let after_target = number major minor ++ tail in
+    rw (run_complete is_tchar name (32 ∷ (target ++ (32 ∷ after_target))) named.0 named.1
+          space_is_no_token,
+        after_complete [ 32 ] (target ++ (32 ∷ after_target)),
+        run_complete is_vchar target (32 ∷ after_target) aimed.0 aimed.1 refl,
+        after_complete [ 32 ] after_target, number_reads major minor tail first second, no_end)
+      refl
+
+pub head_bad_fields : (name target : List ℕ) (major minor : ℕ) (text : List ℕ)
+    → IsToken name
+    → IsTarget target
+    → major < 10
+    → minor < 10
+    → field_lines (length text) text ≡ none
+    → head (started name target major minor text) ≡ none
+unfolding head and_then
+head_bad_fields name target major minor text named aimed first second stuck =
+    let after_version = 13 ∷ (10 ∷ text) in
+    let after_target = number major minor ++ after_version in
+    rw (run_complete is_tchar name (32 ∷ (target ++ (32 ∷ after_target))) named.0 named.1
+          space_is_no_token,
+        after_complete [ 32 ] (target ++ (32 ∷ after_target)),
+        run_complete is_vchar target (32 ∷ after_target) aimed.0 aimed.1 refl,
+        after_complete [ 32 ] after_target,
+        number_reads major minor after_version first second, after_complete crlf text, stuck)
+      refl
+
+-- ---- a request line that the input ends inside
+
+-- With no field lines, a request line and two CRLF are a head.
+pub bare_head : (name target : List ℕ) (major minor : ℕ)
+    → IsToken name
+    → IsTarget target
+    → major < 10
+    → minor < 10
+    → IsHead (started name target major minor [ 13, 10 ])
+      (record { method = name; target = target; major = major; minor = minor; fields = [] })
+bare_head name target major minor named aimed first second =
+    let line = joined [ name, [ 32 ], target, [ 32 ], number major minor ] in
+    let shape : started name target major minor [ 13, 10 ] ≡ joined [ line, crlf, [], crlf ] =
+      sym (simp append_assoc refl) in
+    (line, [], shape, (number major minor, refl, named, aimed, (refl, first, second)), refl)
+
+pub goes_on : (input more name target : List ℕ) (major minor : ℕ)
+    → head input ≡ none
+    → input ++ more ≡ started name target major minor [ 13, 10 ]
+    → IsToken name
+    → IsTarget target
+    → major < 10
+    → minor < 10
+    → MayGoOn input
+goes_on input more name target major minor none_ is named aimed first second =
+    (none_, (more, record {
+      method = name; target = target; major = major; minor = minor; fields = [];
+    },
+      rw is (bare_head name target major minor named aimed first second)))
+
+-- ---- the parts before a space
+
+-- A run that a space follows.
+pub cut_at : (input : List ℕ) (start end next : ℕ)
+    → start ≤ end
+    → get_elem? input end ≡ some 32
+    → next ≡ end + 1
+    → drop start input ≡ span input start end ++ (32 ∷ drop next input)
+cut_at input start end next ordered found is =
+    drop_split input start end ordered
+      ∙ ap (λ tail. span input start end ++ tail)
+          (drop_next input end found ∙ ap (λ k. 32 ∷ drop k input) (sym is))
+
+pub not_digit : (x : ℕ) → (x < 48) ⊎ (57 < x) → is_digit x ≡ false
+not_digit x (inl low) = grind
+not_digit x (inr high) = grind
+
+ends_in : (text : List ℕ) (x : ℕ) → text ++ [ x ] ≢ []
+ends_in [] x is = cc only is
+ends_in (y ∷ text) x is = cc only is
+
+a_is_token : is_tchar 97 ≡ true
+unfolding is_tchar
+a_is_token = refl
+
+pub token_and_a : (name : List ℕ) → All is_tchar name → IsToken (name ++ [ 97 ])
+token_and_a name token = (ends_in name 97, all_append is_tchar name [ 97 ] token (a_is_token, tt))
+
+pub target_and_slash : (target : List ℕ) → All is_vchar target → IsTarget (target ++ [ 47 ])
+target_and_slash target visible =
+    (ends_in target 47, all_append is_vchar target [ 47 ] visible (refl, tt))
+
+-- More input after a method, a target and what follows them.
+pub grown : (input name target after_target more : List ℕ)
+    → input ≡ name ++ (32 ∷ (target ++ (32 ∷ after_target)))
+    → input ++ more ≡ name ++ (32 ∷ (target ++ (32 ∷ (after_target ++ more))))
+grown input name target after_target more is =
+    ap (λ text. text ++ more) is
+      ∙ append_assoc name (32 ∷ (target ++ (32 ∷ after_target))) more
+      ∙ ap (λ text. name ++ (32 ∷ text)) (append_assoc target (32 ∷ after_target) more)
+
+pub no_space_in_nothing : after [ 32 ] [] ≡ none
+no_space_in_nothing = after_short [ 32 ] [] [ 32 ] refl (λ empty. cc only empty)
+
+pub other_is_no_space : (x : ℕ) (rest : List ℕ) → x ≢ 32 → after [ 32 ] (x ∷ rest) ≡ none
+unfolding after
+other_is_no_space x rest other =
+    let not_it : eqb 32 x ≡ false = grind only (other) in
+    rw not_it refl
+
+-- A scan of a token, or of visible characters, that found at least one byte.
+pub method_is_token : (input : List ℕ) (end : ℕ)
+    → taken is_tchar (drop 0 input) ≡ span input 0 end
+    → end ≤ length input
+    → end ≢ 0
+    → IsToken (span input 0 end)
+method_is_token input end found within some_ =
+    let size : length (span input 0 end) ≡ end - 0 = span_length input 0 end omega within in
+    (λ empty. some_ (omega (sym size ∙ ap length empty)),
+      run_all is_tchar input 0 end found)
+
+pub run_is_target : (input : List ℕ) (start end : ℕ)
+    → taken is_vchar (drop start input) ≡ span input start end
+    → start ≤ end
+    → end ≤ length input
+    → end ≢ start
+    → IsTarget (span input start end)
+run_is_target input start end found ordered within some_ =
+    let size : length (span input start end) ≡ end - start =
+      span_length input start end ordered within in
+    (λ empty. some_ (omega (sym size ∙ ap length empty, ordered)),
+      run_all is_vchar input start end found)

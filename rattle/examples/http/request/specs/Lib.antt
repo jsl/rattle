@@ -2,18 +2,22 @@
 
 -- What the contracts say. The grammar and its readers are those of `RattleHttp`, the grammar next door.
 
-from RattleGenerated.Prelude use List, drop, length, take, ℕ, ◌-◌, ◌≤◌, ◌<◌
-from RattleHttp.Grammar use Field, is_blank, is_field_byte, is_tchar, is_vchar
-from RattleHttp.Reading use field_line
-from Rattle.request.types use bytes-Class, bytes-Span, line-Field, line-Line
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use drop, length, take, ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleHttp.Grammar use
+    Field, Head, IsHead, IsTarget, IsToken, is_blank, is_field_byte, is_tchar, is_vchar
+from RattleHttp.Reading use field_line, head, version
+from Rattle.request.types use
+    bytes-Class, bytes-Span, line-Field, line-Line, start-RequestLine,
+    start-Start, start-Version
 from std.Bool use Bool
-from std.List use ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Option use none, some
 from std.Path use ◌≡◌
 
-pub from RattleHttp.Grammar use All, Field, IsFieldLine, Stops, crlf, joined
-pub from RattleHttp.Reading use after, field_line, left, taken
+pub from RattleHttp.Grammar use All, Field, Head, IsFieldLine, IsHead, Stops, crlf, joined
+pub from RattleHttp.Reading use after, field_line, head, left, taken
 pub from std.List use reverse
 
 abbrev pub has : bytes-Class → ℕ → Bool
@@ -55,3 +59,55 @@ Outcome input start line-Line.Incomplete =
     × ((more : List ℕ) × field_line (drop start (input ++ more)) ≢ none)
 Outcome input start line-Line.Refused =
     (more : List ℕ) → field_line (drop start (input ++ more)) ≡ none
+
+-- ---- the request line
+
+-- `HTTP/`, the two digits and the dot between them
+abbrev pub number : ℕ → ℕ → List ℕ
+number major minor = [ 72, 84, 84, 80, 47, 48 + major, 46, 48 + minor ]
+
+-- What a result of `read_version` at `at` says of the input.
+abbrev pub VersionOutcome : List ℕ → ℕ → start-Version → Type 0
+VersionOutcome input at (start-Version.Read major minor) =
+    (drop at input ≡ number major minor ++ drop (at + 8) input)
+    × major < 10
+    × minor < 10
+    × at + 8 ≤ length input
+VersionOutcome input at start-Version.Incomplete =
+    (version (drop at input) ≡ none)
+    × ((more : List ℕ) × (major : ℕ) × (minor : ℕ)
+        × (drop at (input ++ more) ≡ number major minor)
+        × major < 10
+        × minor < 10)
+VersionOutcome input at start-Version.Refused =
+    (more : List ℕ) → version (drop at (input ++ more)) ≡ none
+
+-- No head starts the input, but one starts it once it has gone on.
+abbrev pub MayGoOn : List ℕ → Type 0
+MayGoOn input =
+    (head input ≡ none) × ((more : List ℕ) × (found : Head) × IsHead (input ++ more) found)
+
+-- A request line that was read, and the offset `next` after its CRLF: what the input starts with, and where
+-- the parts stand.
+abbrev pub LineRead : List ℕ → start-RequestLine → ℕ → Type 0
+LineRead input line next =
+    (input
+        ≡ bytes_of input line.method
+          ++ (32
+              ∷ (bytes_of input line.target
+                  ++ (32 ∷ (number line.major line.minor ++ (13 ∷ (10 ∷ drop next input)))))))
+    × IsToken (bytes_of input line.method)
+    × IsTarget (bytes_of input line.target)
+    × line.major < 10
+    × line.minor < 10
+    × line.method.start ≡ 0
+    × line.method.start < line.method.end
+    × line.method.end < line.target.start
+    × line.target.start < line.target.end
+    × line.target.end < next
+    × next ≤ length input
+
+abbrev pub LineStart : List ℕ → start-Start → Type 0
+LineStart input (start-Start.Read line next) = LineRead input line next
+LineStart input start-Start.Incomplete = MayGoOn input
+LineStart input start-Start.Refused = (more : List ℕ) → head (input ++ more) ≡ none

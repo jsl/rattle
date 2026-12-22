@@ -4,7 +4,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use List, drop, length, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
-from Rattle.request.crate.given use bytes-literal-given, bytes-scan-given, bytes-trim-given
+from Rattle.request.crate.given use
+    bytes-literal-given, bytes-scan-given, bytes-trim-given
 from Rattle.request.specs use All, has, left, span
 from Rattle.request.types use bytes-Class
 

@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The request line and its CRLF, as `head` of the grammar reads them.
+
+use crate::bytes::{Class, Match, Span, literal, scan};
+
+/// What `read_version` found at an offset.
+#[derive(Clone, Copy)]
+pub enum Version {
+    /// `HTTP/` and the two digits, eight bytes: the major and the minor number.
+    Read(u8, u8),
+    /// The input ended inside what may yet be a version.
+    Incomplete,
+    /// No version starts here, however the input goes on.
+    Refused,
+}
+
+/// A request line: where its method and target are, and its version.
+#[derive(Clone, Copy)]
+pub struct RequestLine {
+    pub method: Span,
+    pub target: Span,
+    pub major: u8,
+    pub minor: u8,
+}
+
+/// What `read_request_line` found.
+#[derive(Clone, Copy)]
+pub enum Start {
+    /// A request line, and the offset just after its CRLF.
+    Read(RequestLine, usize),
+    /// The input ended inside what may yet be a request line.
+    Incomplete,
+    /// No request line starts the input, however it goes on.
+    Refused,
+}
+
+/// Reads the version that starts at `at`.
+pub fn read_version(input: &[u8], at: usize) -> Version
+    requires { at ≤ length input.now }
+    ensures outcome { specs.VersionOutcome input.now at result }
+{
+    let len = input.len();
+    match literal(input, at, b"HTTP/") {
+        Match::Matched => {}
+        Match::Short => return Version::Incomplete,
+        Match::Differs => return Version::Refused,
+    }
+    if at + 5 >= len {
+        return Version::Incomplete;
+    }
+    let major = input[at + 5];
+    if major < b'0' || major > b'9' {
+        return Version::Refused;
+    }
+    if at + 6 >= len {
+        return Version::Incomplete;
+    }
+    if input[at + 6] != b'.' {
+        return Version::Refused;
+    }
+    if at + 7 >= len {
+        return Version::Incomplete;
+    }
+    let minor = input[at + 7];
+    if minor < b'0' || minor > b'9' {
+        return Version::Refused;
+    }
+    Version::Read(major - b'0', minor - b'0')
+}
+
+/// Reads the request line that starts the input, with its CRLF: a token, one space, a run of visible
+/// characters, one space, `HTTP/` with a digit, `.` and a digit, CR and LF.
+pub fn read_request_line(input: &[u8]) -> Start
+    ensures outcome { specs.LineStart input.now result }
+{
+    let len = input.len();
+    let method_end = scan(Class::Token, input, 0);
+    if method_end == len {
+        return Start::Incomplete;
+    }
+    if method_end == 0 || input[method_end] != b' ' {
+        return Start::Refused;
+    }
+    let target_start = method_end + 1;
+    let target_end = scan(Class::Visible, input, target_start);
+    if target_end == len {
+        return Start::Incomplete;
+    }
+    if target_end == target_start || input[target_end] != b' ' {
+        return Start::Refused;
+    }
+    let version_start = target_end + 1;
+    let (major, minor) = match read_version(input, version_start) {
+        Version::Read(major, minor) => (major, minor),
+        Version::Incomplete => return Start::Incomplete,
+        Version::Refused => return Start::Refused,
+    };
+    let version_end = version_start + 8;
+    match literal(input, version_end, &[b'\r', b'\n']) {
+        Match::Matched => {}
+        Match::Short => return Start::Incomplete,
+        Match::Differs => return Start::Refused,
+    }
+    let line = RequestLine {
+        method: Span { start: 0, end: method_end },
+        target: Span { start: target_start, end: target_end },
+        major,
+        minor,
+    };
+    Start::Read(line, version_end + 2)
+}
