@@ -71,7 +71,29 @@ pub fn read_version(input: &[u8], at: usize) -> Version
 
 /// Reads the request line that starts the input, with its CRLF: a token, one space, a run of visible
 /// characters, one space, `HTTP/` with a digit, `.` and a digit, CR and LF.
+///
+/// `complete` is in the grammar's words: a request line and its CRLF at the start of the input are read, whatever
+/// follows them.
 pub fn read_request_line(input: &[u8]) -> Start
+    ensures outcome { specs.LineStart input.now result }
+    ensures complete {
+        (line rest : List ℕ) (wanted : specs.Head)
+        → input.now ≡ specs.joined [ line, specs.crlf, rest ]
+        → specs.IsRequestLine line wanted
+        → (found : types.start-RequestLine) × (next : ℕ)
+          × (result ≡ types.start-Start.Read found next)
+          × (specs.bytes_of input.now found.method ≡ wanted.method)
+          × (specs.bytes_of input.now found.target ≡ wanted.target)
+          × (found.major ≡ wanted.major)
+          × (found.minor ≡ wanted.minor)
+          × (drop next input.now ≡ rest)
+    }
+{
+    line_at(input)
+}
+
+/// `read_request_line`, with what `complete` follows from.
+fn line_at(input: &[u8]) -> Start
     ensures outcome { specs.LineStart input.now result }
 {
     let len = input.len();

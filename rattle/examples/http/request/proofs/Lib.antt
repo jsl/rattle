@@ -3,6 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Cuts
 pub mod Fields
 pub mod Shapes
 pub mod Slices
@@ -17,6 +18,8 @@ from RattleGenerated.Prelude use
     Bool, List, None, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌,
     ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.request.crate.proofs.Cuts use
+    cut, cut_bad_end, cut_bad_method, cut_bad_target, cut_bad_version, line_is_the_one, no_cut
 from Rattle.request.crate.proofs.Shapes use
     bad_end, bad_name, drop_more, drop_past, goes_on_from_name, name_alone, nothing_is_no_line,
     other_is_no_colon, padding, reads, short_goes_on, short_is_none, stops_before_differ, stops_more
@@ -40,7 +43,7 @@ from Rattle.request.specs use
 from RattleHttp.Grammar use AreFieldLines, IsTarget, IsToken, is_vchar
 from RattleHttp.Reading use version
 from std.List use map
-from Rattle.request.types use bytes-Class
+from Rattle.request.types use bytes-Class, start-RequestLine, start-Start
 from RattleHttp.Runs use all_append, all_of_append
 from RattleHttp.Grammar use is_blank, is_field_byte, is_tchar
 from native.Bool use eqb
@@ -739,9 +742,9 @@ start-read_version-returns-clause-outcome known =
 
 -- ---- the request line
 
-pub start-read_request_line-returns-then-method_end-len-clause-outcome {𝓁}
-    : needs.start-read_request_line-returns-then-method_end-len-clause-outcome-goal {𝓁}
-start-read_request_line-returns-then-method_end-len-clause-outcome known =
+pub start-line_at-returns-then-method_end-len-clause-outcome {𝓁}
+    : needs.start-line_at-returns-then-method_end-len-clause-outcome-goal {𝓁}
+start-line_at-returns-then-method_end-len-clause-outcome known =
     let input = known.args.input.now in
     let me = known.scan-method_end.result in
     let name = span input 0 me in
@@ -758,12 +761,13 @@ start-read_request_line-returns-then-method_end-len-clause-outcome known =
       ap (λ text. text ++ more) (shape ∙ append-nil name)
       ∙ sym (append_assoc name [ 97 ]
           ([ 32, 47, 32 ] ++ (number 1 1 ++ [ 13, 10, 13, 10 ]))) in
-    goes_on input more (name ++ [ 97 ]) [ 47 ] 1 1 none_ whole (token_and_a name token)
-      (target_and_slash [] tt) omega omega
+    (goes_on input more (name ++ [ 97 ]) [ 47 ] 1 1 none_ whole (token_and_a name token)
+        (target_and_slash [] tt) omega omega,
+      no_cut input (ap cut shape ∙ cut_bad_method name [] token tt (inr no_space_in_nothing)))
 
-pub start-read_request_line-returns-then-input-ne32-clause-outcome {𝓁}
-    : needs.start-read_request_line-returns-then-input-ne32-clause-outcome-goal {𝓁}
-start-read_request_line-returns-then-input-ne32-clause-outcome known more =
+pub start-line_at-returns-then-input-ne32-clause-outcome {𝓁}
+    : needs.start-line_at-returns-then-input-ne32-clause-outcome-goal {𝓁}
+start-line_at-returns-then-input-ne32-clause-outcome known more =
     let input = known.args.input.now in
     let me = known.scan-method_end.result in
     let name = span input 0 me in
@@ -789,11 +793,12 @@ start-read_request_line-returns-then-input-ne32-clause-outcome known more =
               ∙ other_is_no_space way.element-input.value (drop (me + 1) input ++ more)
                   way.if-input-ne32.is)
       ] in
-    ap head shape ∙ head_bad_method name (tail ++ more) token stops why
+    (ap head shape ∙ head_bad_method name (tail ++ more) token stops why,
+      no_cut (input ++ more) (ap cut shape ∙ cut_bad_method name (tail ++ more) token stops why))
 
-pub start-read_request_line-returns-then-target_end-len-clause-outcome {𝓁}
-    : needs.start-read_request_line-returns-then-target_end-len-clause-outcome-goal {𝓁}
-start-read_request_line-returns-then-target_end-len-clause-outcome known =
+pub start-line_at-returns-then-target_end-len-clause-outcome {𝓁}
+    : needs.start-line_at-returns-then-target_end-len-clause-outcome-goal {𝓁}
+start-line_at-returns-then-target_end-len-clause-outcome known =
     let input = known.args.input.now in
     let me = known.scan-method_end.result in
     let t0 = known.target_start.result in
@@ -824,12 +829,14 @@ start-read_request_line-returns-then-target_end-len-clause-outcome known =
       ∙ append_assoc name (32 ∷ target) more
       ∙ ap (λ text. name ++ (32 ∷ text))
           (sym (append_assoc target [ 47 ] (32 ∷ (number 1 1 ++ [ 13, 10, 13, 10 ])))) in
-    goes_on input more name (target ++ [ 47 ]) 1 1 none_ whole named
-      (target_and_slash target visible) omega omega
+    (goes_on input more name (target ++ [ 47 ]) 1 1 none_ whole named
+        (target_and_slash target visible) omega omega,
+      no_cut input
+        (ap cut shape ∙ cut_bad_target name target [] named visible tt (inr no_space_in_nothing)))
 
-pub start-read_request_line-returns-then-input-ne32-2-clause-outcome {𝓁}
-    : needs.start-read_request_line-returns-then-input-ne32-2-clause-outcome-goal {𝓁}
-start-read_request_line-returns-then-input-ne32-2-clause-outcome known more =
+pub start-line_at-returns-then-input-ne32-2-clause-outcome {𝓁}
+    : needs.start-line_at-returns-then-input-ne32-2-clause-outcome-goal {𝓁}
+start-line_at-returns-then-input-ne32-2-clause-outcome known more =
     let input = known.args.input.now in
     let me = known.scan-method_end.result in
     let t0 = known.target_start.result in
@@ -870,7 +877,9 @@ start-read_request_line-returns-then-input-ne32-2-clause-outcome known more =
               ∙ other_is_no_space way.element-input-2.value (drop (te + 1) input ++ more)
                   way.if-input-ne32-else-target_end-target_start.is)
       ] in
-    ap head shape ∙ head_bad_target name target (tail ++ more) named visible stops why
+    (ap head shape ∙ head_bad_target name target (tail ++ more) named visible stops why,
+      no_cut (input ++ more)
+        (ap cut shape ∙ cut_bad_target name target (tail ++ more) named visible stops why))
 
 -- The input from its start, up to where the version should stand.
 up_to_version : (input : List ℕ) (me t0 te v0 : ℕ)
@@ -884,9 +893,9 @@ up_to_version input me t0 te v0 first next ordered second last =
     cut_at input 0 me t0 omega first next
       ∙ ap (λ rest. span input 0 me ++ (32 ∷ rest)) (cut_at input t0 te v0 ordered second last)
 
-pub start-read_request_line-returns-in-Incomplete-clause-outcome {𝓁}
-    : needs.start-read_request_line-returns-in-Incomplete-clause-outcome-goal {𝓁}
-start-read_request_line-returns-in-Incomplete-clause-outcome known =
+pub start-line_at-returns-in-Incomplete-clause-outcome {𝓁}
+    : needs.start-line_at-returns-in-Incomplete-clause-outcome-goal {𝓁}
+start-line_at-returns-in-Incomplete-clause-outcome known =
     let input = known.args.input.now in
     let me = known.scan-method_end.result in
     let t0 = known.target_start.result in
@@ -913,26 +922,28 @@ start-read_request_line-returns-in-Incomplete-clause-outcome known =
         known.read_version.ensures.outcome in
     let none_ : head input ≡ None =
       ap head shape ∙ head_bad_version name target (drop v0 input) named aimed outcome.0 in
-    let cut = outcome.1 in
-    let added = cut.0 in
-    let major = cut.1 in
-    let minor = cut.2 in
+    let found = outcome.1 in
+    let added = found.0 in
+    let major = found.1 in
+    let minor = found.2 in
     let within : v0 ≤ length input =
       omega (known.version_start.is, known.if-target_end-len.is, known.len-len.ensures.value,
         known.scan-target_end.ensures.within.1) in
     let version_is : drop v0 input ++ added ≡ number major minor =
-      sym (drop_more input v0 added within) ∙ cut.3 in
+      sym (drop_more input v0 added within) ∙ found.3 in
     let more : List ℕ = added ++ [ 13, 10, 13, 10 ] in
     let whole : input ++ more ≡ started name target major minor [ 13, 10 ] =
       grown input name target (drop v0 input) more shape
       ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text))))
           (sym (append_assoc (drop v0 input) added [ 13, 10, 13, 10 ])
             ∙ ap (λ text. text ++ [ 13, 10, 13, 10 ]) version_is) in
-    goes_on input more name target major minor none_ whole named aimed cut.4 cut.5
+    (goes_on input more name target major minor none_ whole named aimed found.4 found.5,
+      no_cut input
+        (ap cut shape ∙ cut_bad_version name target (drop v0 input) named aimed outcome.0))
 
-pub start-read_request_line-returns-in-Refused-clause-outcome {𝓁}
-    : needs.start-read_request_line-returns-in-Refused-clause-outcome-goal {𝓁}
-start-read_request_line-returns-in-Refused-clause-outcome known more =
+pub start-line_at-returns-in-Refused-clause-outcome {𝓁}
+    : needs.start-line_at-returns-in-Refused-clause-outcome-goal {𝓁}
+start-line_at-returns-in-Refused-clause-outcome known more =
     let input = known.args.input.now in
     let me = known.scan-method_end.result in
     let t0 = known.target_start.result in
@@ -962,12 +973,14 @@ start-read_request_line-returns-in-Refused-clause-outcome known more =
         known.scan-target_end.ensures.within.1) in
     let none_ : version (drop v0 input ++ more) ≡ None =
       sym (ap version (drop_more input v0 more within)) ∙ outcome more in
-    ap head (grown input name target (drop v0 input) more shape)
-      ∙ head_bad_version name target (drop v0 input ++ more) named aimed none_
+    let further = grown input name target (drop v0 input) more shape in
+    (ap head further ∙ head_bad_version name target (drop v0 input ++ more) named aimed none_,
+      no_cut (input ++ more)
+        (ap cut further ∙ cut_bad_version name target (drop v0 input ++ more) named aimed none_))
 
-pub start-read_request_line-returns-in-Short-clause-outcome {𝓁}
-    : needs.start-read_request_line-returns-in-Short-clause-outcome-goal {𝓁}
-start-read_request_line-returns-in-Short-clause-outcome known =
+pub start-line_at-returns-in-Short-clause-outcome {𝓁}
+    : needs.start-line_at-returns-in-Short-clause-outcome-goal {𝓁}
+start-line_at-returns-in-Short-clause-outcome known =
     let input = known.args.input.now in
     let me = known.scan-method_end.result in
     let t0 = known.target_start.result in
@@ -999,25 +1012,28 @@ start-read_request_line-returns-in-Short-clause-outcome known =
           ∙ ap (λ x. Some x) known.if-input-ne32-else-target_end-target_start.is)
         known.version_start.is
       ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text)))) numbered in
-    let cut = known.literal.ensures.short known.in-Short.is in
-    let missing = cut.0 in
+    let short = known.literal.ensures.short known.in-Short.is in
+    let missing = short.0 in
+    let no_end = after_short [ 13, 10 ] tail missing short.1 short.2 in
     let none_ : head input ≡ None =
       ap head shape
-      ∙ head_bad_end name target major minor tail named aimed outcome.1 outcome.2
-          (after_short [ 13, 10 ] tail missing cut.1 cut.2) in
+      ∙ head_bad_end name target major minor tail named aimed outcome.1 outcome.2 no_end in
     let more : List ℕ = missing ++ [ 13, 10 ] in
     let ended : (number major minor ++ tail) ++ more ≡ number major minor ++ [ 13, 10, 13, 10 ] =
       append_assoc (number major minor) tail more
       ∙ ap (λ text. number major minor ++ text)
-          (sym (append_assoc tail missing [ 13, 10 ]) ∙ ap (λ text. text ++ [ 13, 10 ]) cut.1) in
+          (sym (append_assoc tail missing [ 13, 10 ]) ∙ ap (λ text. text ++ [ 13, 10 ]) short.1) in
     let whole : input ++ more ≡ started name target major minor [ 13, 10 ] =
       grown input name target (number major minor ++ tail) more shape
       ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text)))) ended in
-    goes_on input more name target major minor none_ whole named aimed outcome.1 outcome.2
+    (goes_on input more name target major minor none_ whole named aimed outcome.1 outcome.2,
+      no_cut input
+        (ap cut shape
+          ∙ cut_bad_end name target major minor tail named aimed outcome.1 outcome.2 no_end))
 
-pub start-read_request_line-returns-in-Differs-clause-outcome {𝓁}
-    : needs.start-read_request_line-returns-in-Differs-clause-outcome-goal {𝓁}
-start-read_request_line-returns-in-Differs-clause-outcome known more =
+pub start-line_at-returns-in-Differs-clause-outcome {𝓁}
+    : needs.start-line_at-returns-in-Differs-clause-outcome-goal {𝓁}
+start-line_at-returns-in-Differs-clause-outcome known more =
     let input = known.args.input.now in
     let me = known.scan-method_end.result in
     let t0 = known.target_start.result in
@@ -1054,13 +1070,17 @@ start-read_request_line-returns-in-Differs-clause-outcome known more =
       grown input name target (number major minor ++ tail) more shape
       ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text))))
           (append_assoc (number major minor) tail more) in
-    ap head further
-      ∙ head_bad_end name target major minor (tail ++ more) named aimed outcome.1 outcome.2
-          (known.literal.ensures.differs known.in-Differs.is more)
+    let no_end = known.literal.ensures.differs known.in-Differs.is more in
+    (ap head further
+        ∙ head_bad_end name target major minor (tail ++ more) named aimed outcome.1 outcome.2 no_end,
+      no_cut (input ++ more)
+        (ap cut further
+          ∙ cut_bad_end name target major minor (tail ++ more) named aimed outcome.1 outcome.2
+              no_end))
 
-pub start-read_request_line-returns-clause-outcome {𝓁}
-    : needs.start-read_request_line-returns-clause-outcome-goal {𝓁}
-start-read_request_line-returns-clause-outcome known =
+pub start-line_at-returns-clause-outcome {𝓁}
+    : needs.start-line_at-returns-clause-outcome-goal {𝓁}
+start-line_at-returns-clause-outcome known =
     let input = known.args.input.now in
     let me = known.scan-method_end.result in
     let t0 = known.target_start.result in
@@ -1105,6 +1125,29 @@ start-read_request_line-returns-clause-outcome known =
       omega (known.if-target_end-target_start.is, known.scan-target_end.ensures.within.0),
       omega (known.version_start.is, known.version_end.is),
       omega (matched.1))
+
+-- ---- what `read_request_line` says, from what `line_at` found
+
+pub start-read_request_line-returns-clause-complete {𝓁}
+    : needs.start-read_request_line-returns-clause-complete-goal {𝓁}
+start-read_request_line-returns-clause-complete known line rest wanted is shaped =
+    go known.line_at.result known.line_at.ensures.outcome
+  where
+    go : (result : start-Start) → LineStart known.args.input.now result
+        → (found : start-RequestLine) × (next : ℕ)
+          × (result ≡ start-Start.Read found next)
+          × (bytes_of known.args.input.now found.method ≡ wanted.method)
+          × (bytes_of known.args.input.now found.target ≡ wanted.target)
+          × (found.major ≡ wanted.major)
+          × (found.minor ≡ wanted.minor)
+          × (drop next known.args.input.now ≡ rest)
+    go (start-Start.Read found next) read =
+        let same = line_is_the_one known.args.input.now found next read line rest wanted is shaped in
+        (found, next, refl, same.0, same.1, same.2, same.3, same.4)
+    go start-Start.Incomplete outcome = absurd (outcome.1 line rest wanted shaped is)
+    go start-Start.Refused outcome =
+        absurd ((outcome []).1 line rest wanted shaped
+          (append-nil known.args.input.now ∙ is))
 
 -- ---- the field lines and the whole head
 
