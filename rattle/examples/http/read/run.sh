@@ -91,6 +91,36 @@ suffix 30313233343536373839
 end
 '
 
+# Two requests sent one behind the other: only the first head is read. All that follows it, here a whole request,
+# and before that a body in the second input, is left in the suffix.
+printf 'GET /b HTTP/1.1\r\nHost: a\r\n\r\n' > second
+{ printf 'GET / HTTP/1.1\r\nHost: a\r\n\r\n'; cat second; } > input
+expect 0 "status complete
+method 474554
+target 2f
+version 1 1
+fields 1
+field 486f7374 61
+consumed 27
+suffix_len 28
+suffix $(hex < second)
+end
+"
+{ printf 'hello'; cat second; } > after
+{ printf 'POST /a HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\n'; cat after; } > input
+expect 0 "status complete
+method 504f5354
+target 2f61
+version 1 1
+fields 2
+field 486f7374 61
+field 436f6e74656e742d4c656e677468 35
+consumed 48
+suffix_len 33
+suffix $(hex < after)
+end
+"
+
 # A method, a target and a field's name that are longer than in the requests above, each printed whole.
 printf 'OPTIONS /index.html HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n' > input
 expect 0 'status complete
@@ -208,7 +238,7 @@ end
 # has, and two Host fields. Some do not end a line. The last ones are whole requests but for one thing that a
 # lenient program might repair before it asks the parser: an empty line or a space before the request line, a
 # space too many in that line, a value that goes on in the next line, a space before the first field or before a
-# colon, and CR within a value. Each text is a format of printf.
+# colon, CR within a value, and a byte order mark before the method. Each text is a format of printf.
 for text in \
     ' / HTTP/1.0\r\n\r\n' \
     'GET  HTTP/1.0\r\n\r\n' \
@@ -261,7 +291,8 @@ for text in \
     'GET / HTTP/1.0\r\nX: a\r\n b\r\n\r\n' \
     'GET / HTTP/1.0\r\n X: a\r\n\r\n' \
     'GET / HTTP/1.0\r\nX : a\r\n\r\n' \
-    'GET / HTTP/1.0\r\nX: a\rb\r\n\r\n'; do
+    'GET / HTTP/1.0\r\nX: a\rb\r\n\r\n' \
+    '\xef\xbb\xbfGET / HTTP/1.0\r\n\r\n'; do
     printf "$text" > input
     expect 1 'status refused
 end
