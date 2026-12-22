@@ -6,7 +6,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from RattleHttp.Grammar use Head, IsHead
 from RattleHttp.Heads use head_complete, head_sound
 from RattleHttp.Reading use head
-from Rattle.request.specs use HeadOutcome, InPlace, MayGoOn, head_of
+from Rattle.request.specs use HeadOutcome, InPlace, MayGoOn, Offsets, head_of
 from Rattle.request.types use head-Parsed, head-Request
 from native.List use drop, length, length-append, length-drop, take, take-append-drop
 from std.List use List, [], append-nil, append_cancel_right, ◌++◌
@@ -23,6 +23,7 @@ pub parsed_agrees : (input : List ℕ) (result : head-Parsed)
     → result ≡ head-Parsed.Complete request
     → (head input ≡ some (head_of input request, drop request.length input))
       × InPlace request (length input)
+      × Offsets input request
 parsed_agrees input result outcome request is = subst (HeadOutcome input) is outcome
 
 pub parsed_unread : (input : List ℕ) (result : head-Parsed)

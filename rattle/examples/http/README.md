@@ -24,12 +24,13 @@ A request often passes through several programs, such as a proxy and then a serv
 `request::parse(input: &[u8]) -> Parsed` is `#[total]` and has no `requires`: it takes any bytes. It reads at the start of the input, leaves what follows the head alone, copies no text, and gives the parts of a head as offsets. [`request/proofs/Request.antt`](request/proofs/Request.antt) states what is proved, in the words of the grammar:
 
 - `Complete`: `request` of the grammar reads this head and this rest; the offsets lie in order within the bytes of the head.
+- `Complete` also says where each part is, not only which bytes it has. The method starts the input, and one space is between it and the target. ` HTTP/x.y` and CRLF follow the target, and each field line starts where the line before it ended. A field's name starts its line and `:` follows it, only spaces and tabs stand around the value, and an empty value is at the CR of its line. The empty line comes next, and `length` ends it. [`request/proofs/Places.antt`](request/proofs/Places.antt) proves that two results that keep to this for one input are the same.
 - Every `IsRequest` at the start of the input is read as it is, whatever follows it, and there is one at most.
 - Not `Complete`: no start of the input is a request.
 - `Refused`: no continuation of the input is a request.
 - `Incomplete`: the input has no head yet, and some continuation of it is a head. That head may still break the `Host` rule, so some continuation being a request is not claimed: two `Host` fields in an unfinished head are `Incomplete` until the head ends.
 
-[`request/proofs/Witnesses.antt`](request/proofs/Witnesses.antt) has written-out inputs that force each of the three results, and [`request/src/tests.rt`](request/src/tests.rt) runs the parser. There are no limits on the size of a head or the number of its fields, and the fields are collected in a `Vec`. From `rattle/`:
+[`request/proofs/Witnesses.antt`](request/proofs/Witnesses.antt) has written-out inputs that force each of the three results, and results with the right bytes at a wrong place that are refuted, and [`request/src/tests.rt`](request/src/tests.rt) runs the parser. There are no limits on the size of a head or the number of its fields, and the fields are collected in a `Vec`. From `rattle/`:
 
 ```sh
 bazel build //examples/http/request:request

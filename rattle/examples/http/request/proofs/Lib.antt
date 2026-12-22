@@ -6,6 +6,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Cuts
 pub mod Fields
 pub mod Hosts
+pub mod Places
 pub mod Request
 pub mod Shapes
 pub mod Slices
@@ -31,7 +32,7 @@ from Rattle.request.crate.proofs.Slices use
     span_split, stops_back, stops_front, taken_of_left
 from Rattle.request.crate.proofs.Theorems use read_is_complete, read_is_sound, unread_is_none
 from Rattle.request.crate.proofs.Fields use
-    between, head_ends, head_stuck, line_to_end, lines_snoc, map_snoc, ordered_snoc, ordered_wider,
+    between, fields_at_snoc, head_ends, head_stuck, line_to_end, lines_snoc, map_snoc, ordered_snoc, ordered_wider,
     short_no_line, started_grown, whole_head
 from Rattle.request.crate.proofs.Starts use
     after_short, cut_at, goes_on, grown, head_bad_end, head_bad_method, head_bad_target,
@@ -47,15 +48,16 @@ from Rattle.request.crate.proofs.Hosts use
     value_empty, value_name, values_step, first_differs, fourth_differs, name_read, none_seen, one_seen,
     second_differs, third_differs
 from Rattle.request.crate.proofs.Request use
-    bounds, complete, fields_bounded, gives_request, incomplete, no_prefix, refused, sound, unique, unread
+    bounds, complete, fields_bounded, gives_request, incomplete, no_prefix, offsets, refused, sound, unique,
+    unread
 from Rattle.request.specs use
     Bounded, ParseOutcome, Within, head_of, host_rule, is_host_name, is_host_value, is_port_part, request, seen,
-    All, LineStart, Ordered, Stops, VersionOutcome, after, bytes_of, crlf, field_line, field_of, has,
+    All, FieldAt, FieldsAt, LineStart, Ordered, Stops, VersionOutcome, after, bytes_of, crlf, field_line, field_of, has,
     head, left, number, span, taken
 from RattleHttp.Grammar use AreFieldLines, IsTarget, IsToken, is_vchar
 from RattleHttp.Reading use version
 from std.List use map
-from Rattle.request.types use bytes-Class, start-RequestLine, start-Start
+from Rattle.request.types use bytes-Class, line-Field, start-RequestLine, start-Start
 from RattleHttp.Runs use all_append, all_of_append
 from RattleHttp.Grammar use is_blank, is_digit, is_field_byte, is_tchar
 from RattleHttp.Host use host_allowed, host_values, is_address_byte, is_literal, is_name_byte
@@ -65,6 +67,7 @@ from std.List use append-nil, append_assoc, reverse
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.request.specs use field_of
 from RattleGenerated.Prelude use cond, not, ◌&&◌
+from std.Option use some
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
@@ -230,7 +233,22 @@ bytes-trim-back-preserved known =
       ∙ ap (λ front. front ++ span input e known.args.to) last in
     (omega (known.back-test.is, back), omega (known.back.invariant.1, back),
       subst (λ k. All (has bytes-Class.Blank) (span input k known.args.to)) (sym back)
-        (subst (All (has bytes-Class.Blank)) (sym split) (blank, known.back.invariant.2)))
+        (subst (All (has bytes-Class.Blank)) (sym split) (blank, known.back.invariant.2)),
+      λ open_.
+        let held = known.back.invariant.3 open_ in
+        let y = held.0 in
+        let s = known.front.start in
+        let kept : has bytes-Class.Blank y ≡ false = held.2 in
+        let cases : (s < e - 1) ⊎ (e - 1 ≡ s) = omega (held.3) in
+        let apart : s < e - 1 =
+          elim cases [
+            | inl below ↦ below
+            | inr same ↦
+                let one : some x ≡ some y =
+                  sym known.element-input.is ∙ ap (λ k. get_elem? input k) same ∙ held.1 in
+                absurd (grind only (one, blank, kept))
+          ] in
+        (y, held.1, kept, subst (λ k. s < k) (sym back) apart))
 
 pub bytes-trim-returns-clause-starts {𝓁} : needs.bytes-trim-returns-clause-starts-goal {𝓁}
 bytes-trim-returns-clause-starts known =
@@ -264,6 +282,16 @@ bytes-trim-returns-clause-ends known =
       | inr way ↦
           subst (λ text. Stops (has bytes-Class.Blank) (reverse text))
             (sym (span_empty input s e way.back-test.is)) tt
+    ]
+
+pub bytes-trim-returns-clause-empty {𝓁} : needs.bytes-trim-returns-clause-empty-goal {𝓁}
+bytes-trim-returns-clause-empty known is =
+    let s = known.front.start in
+    let e = known.back.end in
+    let cases : (s < known.args.to) ⊎ (known.args.to ≤ s) = omega in
+    elim cases [
+      | inl open_ ↦ absurd (omega ((known.back.invariant.3 open_).3, is))
+      | inr closed ↦ omega (known.back.invariant.0, known.back.invariant.1, closed, is)
     ]
 
 -- ---- what `read_field` says, from what `field_at` found
@@ -512,6 +540,72 @@ line-field_at-returns-clause-outcome known =
         trimmed_.within.1,
         omega (trimmed_.within.2, two),
         omega (matched.1, two)))
+
+pub line-read_field-returns-clause-placed {𝓁} : needs.line-read_field-returns-clause-placed-goal {𝓁}
+line-read_field-returns-clause-placed known = known.field_at.ensures.placed
+
+pub line-field_at-returns-clause-placed {𝓁} : needs.line-field_at-returns-clause-placed-goal {𝓁}
+line-field_at-returns-clause-placed known field next is =
+    let input = known.args.input.now in
+    let start = known.args.start in
+    let name_end = known.scan-name_end.result in
+    let after_colon = known.after_colon.result in
+    let line_end = known.scan-line_end.result in
+    let after_ = known.next.result in
+    let from_ = known.trim-value.result.start in
+    let to_ = known.trim-value.result.end in
+    let colon : get_elem? input name_end ≡ Some 58 =
+      known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne58.is in
+    let found =
+      line_shape input start name_end after_colon line_end known.scan-name_end.ensures.within.0
+        known.scan-name_end.ensures.within.1 known.if-name_end-start.is colon known.after_colon.is
+        known.scan-line_end.ensures.within.0 known.scan-line_end.ensures.within.1
+        known.scan-name_end.ensures.found known.scan-line_end.ensures.found
+        known.scan-line_end.ensures.rest in
+    let trimmed_ = known.trim-value.ensures in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let two : after_ ≡ line_end + 2 = known.next.is in
+    let ended : drop line_end input ≡ 13 ∷ (10 ∷ drop after_ input) =
+      matched.0 ∙ ap (λ k. 13 ∷ (10 ∷ drop k input)) (sym two) in
+    let outer : span input after_colon line_end
+        ≡ span input after_colon from_ ++ span input from_ line_end =
+      span_split input after_colon from_ line_end trimmed_.within.0
+        (omega (trimmed_.within.1, trimmed_.within.2)) known.scan-line_end.ensures.within.1 in
+    let inner : span input from_ line_end ≡ span input from_ to_ ++ span input to_ line_end =
+      span_split input from_ to_ line_end trimmed_.within.1 trimmed_.within.2
+        known.scan-line_end.ensures.within.1 in
+    let parts : span input after_colon line_end
+        ≡ span input after_colon from_ ++ (span input from_ to_ ++ span input to_ line_end) =
+      outer ∙ ap (λ text. span input after_colon from_ ++ text) inner in
+    let bytes : All is_field_byte (span input from_ to_) =
+      (all_of_append is_field_byte (span input from_ to_) (span input to_ line_end)
+        (all_of_append is_field_byte (span input after_colon from_)
+          (span input from_ to_ ++ span input to_ line_end)
+          (subst (All is_field_byte) parts found.3)).1).0 in
+    let made : line-Field =
+      record {
+        name = record { start = start; end = name_end; };
+        value = known.trim-value.result;
+      } in
+    let placed : FieldAt input start made after_ =
+      (line_end, refl,
+        omega (known.scan-name_end.ensures.within.0, known.if-name_end-start.is),
+        omega (trimmed_.within.0, known.after_colon.is),
+        trimmed_.within.1,
+        trimmed_.within.2,
+        omega (matched.1),
+        two,
+        (found.1, found.2),
+        drop_next input name_end colon,
+        subst (λ k. All is_blank (span input k from_)) known.after_colon.is trimmed_.before,
+        (bytes, trimmed_.starts, trimmed_.ends),
+        trimmed_.behind,
+        ended,
+        trimmed_.empty) in
+    let same_field : made ≡ field = cc only is in
+    let same_next : after_ ≡ next = cc only is in
+    subst (λ it. FieldAt input start it next) same_field
+      (subst (λ k. FieldAt input start made k) same_next placed)
 
 -- ---- what `read_head` says, from what `head_at` found
 
@@ -1141,7 +1235,16 @@ start-line_at-returns-clause-outcome known =
       omega (known.target_start.is),
       omega (known.if-target_end-target_start.is, known.scan-target_end.ensures.within.0),
       omega (known.version_start.is, known.version_end.is),
-      omega (matched.1))
+      omega (matched.1),
+      drop_next input me (known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne32.is)
+        ∙ ap (λ k. 32 ∷ drop k input) (sym known.target_start.is),
+      known.target_start.is,
+      drop_next input te
+          (known.element-input-2.is
+            ∙ ap (λ x. Some x) known.if-input-ne32-else-target_end-target_start.is)
+        ∙ ap (λ k. 32 ∷ drop k input) (sym known.version_start.is)
+        ∙ ap (λ text. 32 ∷ text) numbered,
+      omega (known.version_start.is, known.version_end.is))
 
 -- ---- what `read_request_line` says, from what `line_at` found
 
@@ -1333,7 +1436,11 @@ head-head_at-lines-preserved known =
       subst (λ it. Ordered known.in-Read.field-0.target.end it next) (sym known.push.ensures.value)
         (ordered_snoc known.in-Read.field-0.target.end known.lines.fields field at next
           (length input) known.lines.invariant.3 read.1) in
-    (omega (known.lines.invariant.0, ordered), read.1.5, are, in_order)
+    let placed : FieldsAt input from_ known.borrow-push.new next =
+      subst (λ it. FieldsAt input from_ it next) (sym known.push.ensures.value)
+        (fields_at_snoc input from_ known.lines.fields field at next known.lines.invariant.4
+          (known.read_field.ensures.placed field next known.in-Read-read_field.is)) in
+    (omega (known.lines.invariant.0, ordered), read.1.5, are, in_order, placed)
 
 pub head-head_at-returns-clause-outcome {𝓁} : needs.head-head_at-returns-clause-outcome-goal {𝓁}
 head-head_at-returns-clause-outcome known =
@@ -1359,7 +1466,14 @@ head-head_at-returns-clause-outcome known =
       (line.5, line.6, line.7, line.8,
         ordered_wider request.target.end known.lines.fields at (at + 2) known.lines.invariant.3
           omega,
-        omega, omega (matched.1)))
+        omega, omega (matched.1)),
+      (line.5, line.6, line.1, line.11, line.12, line.8, line.2,
+        line.13
+          ∙ ap (λ k. 32 ∷ (number request.major request.minor ++ (13 ∷ (10 ∷ drop k input))))
+              line.14,
+        (at,
+          subst (λ k. FieldsAt input k known.lines.fields at) line.14 known.lines.invariant.4,
+          ended, refl)))
 
 -- ---- `parse`: each clause is the theorem of the same name in `Request`, from what `parse_at` found
 
@@ -1370,6 +1484,10 @@ parse-returns-clause-gives_request known =
 pub parse-returns-clause-bounds {𝓁} : needs.parse-returns-clause-bounds-goal {𝓁}
 parse-returns-clause-bounds known =
     bounds known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
+
+pub parse-returns-clause-offsets {𝓁} : needs.parse-returns-clause-offsets-goal {𝓁}
+parse-returns-clause-offsets known =
+    offsets known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
 
 pub parse-returns-clause-sound {𝓁} : needs.parse-returns-clause-sound-goal {𝓁}
 parse-returns-clause-sound known =
@@ -1420,7 +1538,7 @@ parse_at-returns-clause-outcome known =
                 subst (ParseOutcome input) (sym (way.value-is ∙ holds.value-is))
                   (allowed input (head_of input found) (drop found.length input) read.0
                       (sym way.host_rule.ensures.outcome ∙ holds.if-host_rule.is),
-                    read.1)
+                    read.1, read.2)
             | inr fails ↦
                 subst (ParseOutcome input) (sym (way.value-is ∙ fails.value-is))
                   (denied input (head_of input found) (drop found.length input) read.0
