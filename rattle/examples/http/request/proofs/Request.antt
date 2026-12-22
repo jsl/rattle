@@ -10,8 +10,10 @@
 --   Incomplete      request input ≡ none, head input ≡ none, and some continuation of the input is a head
 --   Refused         request (input ++ more) ≡ none for every more
 --
--- That is the clause `outcome` of `parse`. Each theorem below follows from it, for every list of bytes, and each
--- is a clause of `parse` under the same name. `head_of` gives the head that the offsets of `found` point at.
+-- That is the clause `outcome` of `parse`. The public clauses of `parse` are the theorems below of the same name:
+-- `gives_request`, `bounds`, `offsets`, `sound`, `complete`, `unique`, `unread`, `no_prefix`, `refused` and
+-- `incomplete`. Each holds for every list of bytes. `fields_bounded` and `in_bounds` are helpers of `bounds`,
+-- not clauses. `head_of` gives the head that the offsets of `found` point at.
 
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleHttp.Grammar use Head, IsHead

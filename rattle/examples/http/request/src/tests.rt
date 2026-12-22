@@ -64,3 +64,70 @@ fn tells_unfinished_from_refused() {
     assert!(length_of(b"GET  / HTTP/1.1\r\n\r\n") == 1);
     assert!(length_of(b"GET / HTTP/1.1\nHost: a\r\n\r\n") == 1);
 }
+
+#[test]
+#[partial]
+fn refuses_each_broken_part() {
+    // The request line: an empty method or target, a byte that does not belong, a version that is not two digits.
+    assert!(length_of(b" / HTTP/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET  HTTP/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"\"ET / HTTP/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET\x00/ HTTP/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET \x80 HTTP/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET / TTP/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1\x000\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/:.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.:\r\n\r\n") == 1);
+    // A field line and the empty line: LF alone, no colon, a control byte in a value.
+    assert!(length_of(b"GET / HTTP/1.0\r\n\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\n.\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\nA: b\n\r\n") == 1);
+    assert!(length_of(b"GET * HTTP/2.7\r\nA:\x00x\r\nB: y\r\nC: z\r\n\r\n") == 1);
+    // The value of Host: a byte that no name or address has, and an address that does not end with `]`.
+    assert!(length_of(b"GET / HTTP/1.0\r\nHost: a@b\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\nHost: [g]\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\nHost: [::1\t:80\r\n\r\n") == 1);
+}
+
+#[test]
+#[partial]
+fn waits_for_the_rest_of_each_part() {
+    assert!(length_of(b"GET ") == 0);
+    assert!(length_of(b"GET * HTTP/2") == 0);
+    assert!(length_of(b"GET / HTTP/1.0") == 0);
+    assert!(length_of(b"GET * HTTP/2.7\r\nA") == 0);
+    assert!(length_of(b"GET * HTTP/2.7\r\nA:") == 0);
+}
+
+/// Equal bytes stand at other places too, so these check the offsets and not the bytes at them.
+#[test]
+#[partial]
+fn gives_the_place_of_each_part() {
+    // The "/" of `HTTP/` is the same byte as the target.
+    match parse(b"GET / HTTP/1.0\r\n\r\n") {
+        Parsed::Complete(request) => {
+            assert!(request.target.start == 4 && request.target.end == 5);
+        }
+        Parsed::Incomplete => assert!(false),
+        Parsed::Refused => assert!(false),
+    }
+    // An empty value is at the CR of its line.
+    match parse(b"GET / HTTP/1.0\r\nHost: \r\n\r\n") {
+        Parsed::Complete(request) => {
+            assert!(request.fields.len() == 1);
+            assert!(request.fields[0].value.start == 22 && request.fields[0].value.end == 22);
+        }
+        Parsed::Incomplete => assert!(false),
+        Parsed::Refused => assert!(false),
+    }
+    // Two digits of a version, and a second empty line, which is not part of the head.
+    match parse(b"GET / HTTP/2.7\r\n\r\n\r\n") {
+        Parsed::Complete(request) => {
+            assert!(request.major == 2 && request.minor == 7);
+            assert!(request.length == 18);
+        }
+        Parsed::Incomplete => assert!(false),
+        Parsed::Refused => assert!(false),
+    }
+    assert!(length_of(b"GET / HTTP/1.0\r\n\r\n\r\n") == 18);
+}

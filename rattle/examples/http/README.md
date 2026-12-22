@@ -28,9 +28,9 @@ A request often passes through several programs, such as a proxy and then a serv
 - Every `IsRequest` at the start of the input is read as it is, whatever follows it, and there is one at most.
 - Not `Complete`: no start of the input is a request.
 - `Refused`: no continuation of the input is a request.
-- `Incomplete`: the input has no head yet, and some continuation of it is a head. That head may still break the `Host` rule, so some continuation being a request is not claimed: two `Host` fields in an unfinished head are `Incomplete` until the head ends.
+- `Incomplete`: the input has no head yet, and some continuation of it is a head. That head may still break the `Host` rule, so no clause says that some continuation is a request. For the same reason the clauses do not say which of `Incomplete` and `Refused` is given for an unfinished head that already has two `Host` fields: either would keep them. This parser answers `Incomplete` there until the head ends, which is tested, not proved.
 
-[`request/proofs/Witnesses.antt`](request/proofs/Witnesses.antt) has written-out inputs that force each of the three results, and results with the right bytes at a wrong place that are refuted, and [`request/src/tests.rt`](request/src/tests.rt) runs the parser. There are no limits on the size of a head or the number of its fields, and the fields are collected in a `Vec`. From `rattle/`:
+[`request/proofs/Witnesses.antt`](request/proofs/Witnesses.antt) has written-out inputs that force each of the three results, and results with the right bytes at a wrong place that are refuted, and [`request/src/tests.rt`](request/src/tests.rt) runs the parser. There are no limits on the size of a head or the number of its fields, and the fields are collected in a `Vec`. The proofs do not say that there is memory for it: if `parse` is refused memory as that `Vec` grows, the process [aborts](../../docs/REFERENCE.md#a-panic-aborts), and there is no result. `#[total]` does not exclude that. From `rattle/`:
 
 ```sh
 bazel build //examples/http/request:request
@@ -120,4 +120,11 @@ The web stack's parser, [`stack/http`](../../../stack/http/README.md), is plain 
 
 ```sh
 ../antt/target/release/antt check examples/http/grammar/src   # from rattle/
+```
+
+That checks the grammar only. The build checks the proofs of the parser and of the program, and the tests run them. From `rattle/`:
+
+```sh
+bazel build //examples/http/request:request //examples/http/read
+bazel test //examples/http/request:request_test //examples/http/read:run_test
 ```

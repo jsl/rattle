@@ -52,6 +52,19 @@ suffix $all
 end
 "
 
+# The two numbers of a version, each in its place, and a second empty line, which is left in the suffix.
+printf 'GET / HTTP/2.7\r\n\r\n\r\n' > input
+expect 0 'status complete
+method 474554
+target 2f
+version 2 7
+fields 0
+consumed 18
+suffix_len 2
+suffix 0d0a
+end
+'
+
 # Refused for its syntax, and for the rule for the Host field.
 printf 'GET / HTTP/1.1\nHost: a\r\n\r\n' > input
 expect 1 'status refused
@@ -62,6 +75,31 @@ expect 1 'status refused
 end
 '
 
+# An empty method or target, a byte that does not belong, a version that is not two digits, LF alone, no colon,
+# and a value of Host that no name or address has. Each text is a format of printf.
+for text in \
+    ' / HTTP/1.0\r\n\r\n' \
+    'GET  HTTP/1.0\r\n\r\n' \
+    '"ET / HTTP/1.0\r\n\r\n' \
+    'GET\x00/ HTTP/1.0\r\n\r\n' \
+    'GET \x80 HTTP/1.0\r\n\r\n' \
+    'GET / TTP/1.0\r\n\r\n' \
+    'GET / HTTP/1\x000\r\n\r\n' \
+    'GET / HTTP/:.0\r\n\r\n' \
+    'GET / HTTP/1.:\r\n\r\n' \
+    'GET / HTTP/1.0\r\n\n' \
+    'GET / HTTP/1.0\r\n.\n' \
+    'GET / HTTP/1.0\r\nA: b\n\r\n' \
+    'GET * HTTP/2.7\r\nA:\x00x\r\nB: y\r\nC: z\r\n\r\n' \
+    'GET / HTTP/1.0\r\nHost: a@b\r\n\r\n' \
+    'GET / HTTP/1.0\r\nHost: [g]\r\n\r\n' \
+    'GET / HTTP/1.0\r\nHost: [::1\t:80\r\n\r\n'; do
+    printf "$text" > input
+    expect 1 'status refused
+end
+'
+done
+
 # Ended too soon.
 printf 'GET / HTTP/1.1\r\nHost: a\r\n\r' > input
 expect 2 'status incomplete
@@ -71,6 +109,12 @@ end
 expect 2 'status incomplete
 end
 '
+for text in 'GET ' 'GET * HTTP/2' 'GET / HTTP/1.0' 'GET * HTTP/2.7\r\nA' 'GET * HTTP/2.7\r\nA:'; do
+    printf "$text" > input
+    expect 2 'status incomplete
+end
+'
+done
 
 # A closed standard input reads as an empty one.
 status=0
