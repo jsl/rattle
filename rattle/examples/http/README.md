@@ -122,7 +122,7 @@ The web stack's parser, [`stack/http`](../../../stack/http/README.md), reads a h
 ../antt/target/release/antt check examples/http/grammar/src   # from rattle/
 ```
 
-That checks the grammar only. The build checks the proofs of the parser and of the program, and the tests run them. From `rattle/`:
+That checks the grammar only. The build checks the proofs of the parser and of the program, and the tests run the parser and the program. From `rattle/`:
 
 ```sh
 bazel build //examples/http/request:request //examples/http/read

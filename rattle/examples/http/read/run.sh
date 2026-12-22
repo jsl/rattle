@@ -91,6 +91,21 @@ suffix 30313233343536373839
 end
 '
 
+# A method, a target and a field's name that are longer than in the requests above, each printed whole.
+printf 'OPTIONS /index.html HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n' > input
+expect 0 'status complete
+method 4f5054494f4e53
+target 2f696e6465782e68746d6c
+version 1 1
+fields 2
+field 486f7374 61
+field 436f6e74656e742d4c656e677468 30
+consumed 60
+suffix_len 0
+suffix -
+end
+'
+
 # The lowest and the highest digits, each followed by one byte that is left in the suffix: LF, a space, and a
 # byte that no part of a head may have there.
 for row in '0.1 \n 0a 0 1' '9.9 \x20 20 9 9' '1.0 \x80 80 1 0'; do
@@ -173,6 +188,7 @@ for text in \
     'GET / HTTP/1.1\r\nXost: a\r\n\r\n' \
     'GET / HTTP/1.1\r\nHxst: a\r\n\r\n' \
     'GET / HTTP/1.1\r\nHoxt: a\r\n\r\n' \
+    'GET / HTTP/1.1\r\nHost: a\r\nHost: a\r\n\r\n' \
     'GET / http/1.0\r\n\r\n' \
     'GET / HTTP//.0\r\n\r\n' \
     'GET / HTTP/1./\r\n\r\n'; do
@@ -200,6 +216,22 @@ end
 '
 done
 
+# All of standard input is read, though it comes through a pipe in parts: the head is cut in two, and so is
+# what follows it. A program that reads once, or stops when the head ends, gets only the first part of one.
+status=0
+{
+    printf 'GET / HTTP/1.1\r\n'
+    sleep 1
+    printf 'Host: a\r\n\r\nX'
+    sleep 1
+    printf 'Y'
+} | "$read_request" > output 2> errors || status=$?
+[ "$status" = 0 ]
+printf '%s\n' 'status complete' 'method 474554' 'target 2f' 'version 1 1' 'fields 1' 'field 486f7374 61' \
+    'consumed 27' 'suffix_len 2' 'suffix 5859' 'end' > expected
+cmp expected output
+[ ! -s errors ]
+
 # A closed standard input reads as an empty one.
 status=0
 "$read_request" <&- > output 2> errors || status=$?
@@ -208,9 +240,19 @@ printf 'status incomplete\nend\n' > expected
 cmp expected output
 [ ! -s errors ]
 
-# Large: many fields, a long value and a long suffix, which are longer than what is gathered before a write.
+# Large: a long method, target and name, many fields, a long value and a long suffix, which are longer than
+# what is gathered before a write.
+# letters COUNT LETTER
+letters() {
+    head -c "$1" /dev/zero | tr '\0' "$2"
+}
 {
-    printf 'GET / HTTP/1.1\r\nHost: a\r\nL: '
+    letters 1000 M
+    printf ' /'
+    letters 10000 t
+    printf ' HTTP/1.1\r\nHost: a\r\n'
+    letters 1000 L
+    printf ': '
     head -c 200000 /dev/zero | tr '\0' v
     printf '\r\n'
     for ((i = 0; i < 20000; i++)); do printf 'A: b\r\n'; done
@@ -219,7 +261,13 @@ cmp expected output
 head -c 3000000 /dev/zero > zeros
 cat head_part zeros > input
 {
-    printf 'status complete\nmethod 474554\ntarget 2f\nversion 1 1\nfields 20002\nfield 486f7374 61\nfield 4c '
+    printf 'status complete\nmethod '
+    letters 1000 M | hex
+    printf '\ntarget 2f'
+    letters 10000 t | hex
+    printf '\nversion 1 1\nfields 20002\nfield 486f7374 61\nfield '
+    letters 1000 L | hex
+    printf ' '
     head -c 200000 /dev/zero | tr '\0' v | hex
     printf '\n'
     for ((i = 0; i < 20000; i++)); do printf 'field 41 62\n'; done
