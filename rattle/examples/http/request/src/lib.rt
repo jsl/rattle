@@ -15,6 +15,8 @@ pub mod head;
 pub mod host;
 pub mod line;
 pub mod start;
+#[cfg(test)]
+mod tests;
 
 use crate::host::host_rule;
 pub use crate::head::{Parsed, Request};

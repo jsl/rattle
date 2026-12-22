@@ -1,6 +1,6 @@
 # Reading HTTP/1.1 requests
 
-This example is to become a parser for the head of an HTTP/1.1 request, proved against a written grammar. So far it has the grammar, a function in AnTT that reads a head, the proofs that the two agree, and in [`request`](request/src/lib.rt) a reader in Rattle of a whole head, proved against that function. The rule for the `Host` field is not yet applied by the Rattle reader ([#151](https://github.com/openrattleorg/rattle/issues/151)).
+This example reads the head of an HTTP/1.1 request, proved against a written grammar. It has the grammar, a function in AnTT that reads a request, the proofs that the two agree, and in [`request`](request/src/lib.rt) a parser in Rattle, `request::parse`, proved against that function, the rule for the `Host` field included ([#151](https://github.com/openrattleorg/rattle/issues/151)). The web stack's server does not use it.
 
 ## Why
 
@@ -19,6 +19,23 @@ A request often passes through several programs, such as a proxy and then a serv
 
 [`Values.antt`](grammar/src/Values.antt) proves that the short definition of a field's value in the grammar is what the rules of RFC 9110 come to. [`Examples.antt`](grammar/src/Examples.antt) has requests that are read, and some known tricks that are refused.
 
+## The parser in Rattle
+
+`request::parse(input: &[u8]) -> Parsed` is `#[total]` and has no `requires`: it takes any bytes. It reads at the start of the input, leaves what follows the head alone, copies no text, and gives the parts of a head as offsets. [`request/proofs/Request.antt`](request/proofs/Request.antt) states what is proved, in the words of the grammar:
+
+- `Complete`: `request` of the grammar reads this head and this rest; the offsets lie in order within the bytes of the head.
+- Every `IsRequest` at the start of the input is read as it is, whatever follows it, and there is one at most.
+- Not `Complete`: no start of the input is a request.
+- `Refused`: no continuation of the input is a request.
+- `Incomplete`: the input has no head yet, and some continuation of it is a head. That head may still break the `Host` rule, so some continuation being a request is not claimed: two `Host` fields in an unfinished head are `Incomplete` until the head ends.
+
+[`request/proofs/Witnesses.antt`](request/proofs/Witnesses.antt) has written-out inputs that force each of the three results, and [`request/src/tests.rt`](request/src/tests.rt) runs the parser. There are no limits on the size of a head or the number of its fields, and the fields are collected in a `Vec`. From `rattle/`:
+
+```sh
+bazel build //examples/http/request:request
+bazel test //examples/http/request:request_test
+```
+
 ## Where it is strict
 
 Where RFC 9112 leaves a recipient a choice, the grammar takes the strict side:
@@ -33,7 +50,7 @@ Where RFC 9112 leaves a recipient a choice, the grammar takes the strict side:
 | A space between a field's name and the colon | Must be refused (5.1) | Refused |
 | An empty line before the request line | Should be skipped (2.2) | Refused: the caller can skip it |
 
-## The parser
+## The web stack's parser
 
 The web stack's parser, [`stack/http`](../../../stack/http/README.md), is plain Rust. [`Cases.antt`](grammar/src/Cases.antt) proves what `request` does with each request head in [`stack/http/src/heads.txt`](../../../stack/http/src/heads.txt), and the tests of that crate hold the parser to the same list: it may refuse more than the grammar, never less.
 
