@@ -1,0 +1,99 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- From `HeadOutcome`, what each clause of `read_head` says, through `head_sound` and `head_complete`.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from RattleHttp.Grammar use Head, IsHead
+from RattleHttp.Heads use head_complete, head_sound
+from RattleHttp.Reading use head
+from Rattle.request.specs use HeadOutcome, InPlace, MayGoOn, head_of
+from Rattle.request.types use head-Parsed, head-Request
+from native.List use drop, length, length-append, length-drop, take, take-append-drop
+from std.List use List, [], append-nil, append_cancel_right, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+some_is_not_none : {A : Type 0} (x : A) → some x ≢ none
+some_is_not_none x is = cc only is
+
+pub parsed_agrees : (input : List ℕ) (result : head-Parsed)
+    → HeadOutcome input result
+    → (request : head-Request)
+    → result ≡ head-Parsed.Complete request
+    → (head input ≡ some (head_of input request, drop request.length input))
+      × InPlace request (length input)
+parsed_agrees input result outcome request is = subst (HeadOutcome input) is outcome
+
+pub parsed_unread : (input : List ℕ) (result : head-Parsed)
+    → HeadOutcome input result
+    → (result ≡ head-Parsed.Incomplete) ⊎ (result ≡ head-Parsed.Refused)
+    → head input ≡ none
+parsed_unread input result outcome (inl is) = (subst (HeadOutcome input) is outcome).0
+parsed_unread input result outcome (inr is) =
+    rw append-nil at (subst (HeadOutcome input) is outcome [])
+
+pub parsed_refused : (input : List ℕ) (result : head-Parsed)
+    → HeadOutcome input result
+    → result ≡ head-Parsed.Refused
+    → (more : List ℕ) → head (input ++ more) ≡ none
+parsed_refused input result outcome is = subst (HeadOutcome input) is outcome
+
+pub parsed_incomplete : (input : List ℕ) (result : head-Parsed)
+    → HeadOutcome input result
+    → result ≡ head-Parsed.Incomplete
+    → (more : List ℕ) × (found : Head) × IsHead (input ++ more) found
+parsed_incomplete input result outcome is = (subst (HeadOutcome input) is outcome).1
+
+pub parsed_sound : (input : List ℕ) (result : head-Parsed)
+    → HeadOutcome input result
+    → (request : head-Request)
+    → result ≡ head-Parsed.Complete request
+    → (input ≡ take request.length input ++ drop request.length input)
+      × IsHead (take request.length input) (head_of input request)
+parsed_sound input result outcome request is =
+    let n = request.length in
+    let read = (parsed_agrees input result outcome request is).0 in
+    let sound = head_sound input (head_of input request) (drop n input) read in
+    let front = sound.0 in
+    let split : input ≡ take n input ++ drop n input = sym (take-append-drop n input) in
+    let same : front ≡ take n input =
+      append_cancel_right front (take n input) (drop n input) (sym sound.1 ∙ split) in
+    (split, subst (λ text. IsHead text (head_of input request)) same sound.2)
+
+pub parsed_complete : (input : List ℕ) (result : head-Parsed)
+    → HeadOutcome input result
+    → (front rest : List ℕ) (wanted : Head)
+    → input ≡ front ++ rest
+    → IsHead front wanted
+    → (request : head-Request)
+      × (result ≡ head-Parsed.Complete request)
+      × (head_of input request ≡ wanted)
+      × (request.length ≡ length front)
+      × (drop request.length input ≡ rest)
+parsed_complete input result outcome front rest wanted text is = go result outcome
+  where
+    Read : head-Parsed → Type 0
+    Read found =
+        (request : head-Request)
+          × (found ≡ head-Parsed.Complete request)
+          × (head_of input request ≡ wanted)
+          × (request.length ≡ length front)
+          × (drop request.length input ≡ rest)
+
+    read : head input ≡ some (wanted, rest)
+    read = ap head text ∙ head_complete front wanted rest is
+
+    go : (found : head-Parsed) → HeadOutcome input found → Read found
+    go (head-Parsed.Complete request) out =
+        let both : some (head_of input request, drop request.length input) ≡ some (wanted, rest) =
+          sym out.0 ∙ read in
+        let left_over : drop request.length input ≡ rest = cc only both in
+        let taken_ : length input - request.length ≡ length rest =
+          sym (length-drop request.length input) ∙ ap length left_over in
+        let whole : length input ≡ length front + length rest =
+          ap length text ∙ length-append front rest in
+        (request, refl, cc only both, omega (taken_, whole, out.1.5, out.1.6), left_over)
+    go head-Parsed.Incomplete out = absurd (some_is_not_none (wanted, rest) (sym read ∙ out.0))
+    go head-Parsed.Refused out =
+        absurd (some_is_not_none (wanted, rest) (sym read ∙ rw append-nil at (out [])))

@@ -1,0 +1,245 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The field lines of a head, one after another, and how that stands to `field_lines` of the grammar, which
+-- takes a bound on their number. Nothing here is about a goal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.request.crate.proofs.Shapes use bad_name, nothing_is_no_line
+from Rattle.request.crate.proofs.Slices use drop_split
+from Rattle.request.crate.proofs.Starts use head_bad_fields, started
+from Rattle.request.specs use InOrder, MayGoOn, Ordered, number, span
+from Rattle.request.types use line-Field
+from RattleHttp.Grammar use
+    AreFieldLines, Field, Head, IsFieldLine, IsHead, IsTarget, IsToken, Stops, colon, cr, crlf,
+    is_tchar, joined, lf
+from RattleHttp.Heads use head_complete
+from RattleHttp.Lines use field_line_complete, field_line_sound
+from RattleHttp.Reading use after, and_then, field_line, field_lines, head, unless_empty
+from native.Bool use eqb
+from native.List use drop, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, append_cancel_right, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- One more line at the end.
+pub lines_snoc : (front : List ℕ) (fields : List Field) (line : List ℕ) (field : Field)
+    → AreFieldLines front fields
+    → IsFieldLine line field
+    → AreFieldLines (front ++ (line ++ crlf)) (fields ++ [ field ])
+lines_snoc front [] line field are is =
+    let shape : front ++ (line ++ crlf) ≡ joined [ line, crlf, [] ] = rw are refl in
+    (line, [], shape, is, refl)
+lines_snoc front (first ∷ later) line field are is =
+    let head_line = are.0 in
+    let rest = are.1 in
+    let shape : front ++ (line ++ crlf) ≡ joined [ head_line, crlf, rest ++ (line ++ crlf) ] =
+      ap (λ text. text ++ (line ++ crlf)) are.2
+        ∙ append_assoc head_line (crlf ++ rest) (line ++ crlf)
+        ∙ ap (λ text. head_line ++ text) (append_assoc crlf rest (line ++ crlf)) in
+    (head_line, rest ++ (line ++ crlf), shape, are.3, lines_snoc rest later line field are.4 is)
+
+no_line_end_first : (name later : List ℕ) → IsToken name → after crlf (name ++ later) ≡ none
+unfolding after is_tchar
+no_line_end_first [] later is = absurd (is.0 refl)
+no_line_end_first (x ∷ name) later is = go (eqb cr x) refl
+  where
+    go : (b : Bool) → eqb cr x ≡ b → cond (eqb cr x) (after [ lf ] (name ++ later)) none ≡ none
+    go false e = rw e refl
+    go true e = absurd (grind only (e, is.1.0))
+
+no_empty_line : (line : List ℕ) (field : Field) (more : List ℕ)
+    → IsFieldLine line field
+    → after crlf (line ++ more) ≡ none
+no_empty_line line field more is =
+    rw (is.2, append_assoc)
+      (no_line_end_first field.name (joined [ [ colon ], is.0, field.value, is.1 ] ++ more) is.3)
+
+-- Where the lines stop at what is neither a line nor the empty one, `field_lines` reads nothing, whatever
+-- its bound.
+pub lines_stuck : (front : List ℕ) (fields : List Field) (tail : List ℕ)
+    → AreFieldLines front fields
+    → after crlf tail ≡ none
+    → field_line tail ≡ none
+    → (most : ℕ) → field_lines most (front ++ tail) ≡ none
+unfolding field_lines unless_empty and_then
+lines_stuck front [] tail are no_end no_line zero =
+    rw are (rw no_end refl)
+lines_stuck front [] tail are no_end no_line (suc most) =
+    rw are (rw (no_end, no_line) refl)
+lines_stuck front (field ∷ fields) tail are no_end no_line zero =
+    let line = are.0 in
+    let rest = are.1 in
+    let shape : front ++ tail ≡ line ++ (crlf ++ (rest ++ tail)) =
+      ap (λ text. text ++ tail) are.2
+        ∙ append_assoc line (crlf ++ rest) tail
+        ∙ ap (λ text. line ++ text) (append_assoc crlf rest tail) in
+    rw (shape, no_empty_line line field (crlf ++ (rest ++ tail)) are.3) refl
+lines_stuck front (field ∷ fields) tail are no_end no_line (suc most) =
+    let line = are.0 in
+    let rest = are.1 in
+    let shape : front ++ tail ≡ line ++ (crlf ++ (rest ++ tail)) =
+      ap (λ text. text ++ tail) are.2
+        ∙ append_assoc line (crlf ++ rest) tail
+        ∙ ap (λ text. line ++ text) (append_assoc crlf rest tail) in
+    rw (shape, no_empty_line line field (crlf ++ (rest ++ tail)) are.3,
+        field_line_complete line field (rest ++ tail) are.3,
+        lines_stuck rest fields tail are.4 no_end no_line most)
+      refl
+
+-- ---- the whole head, from the request line on
+
+-- What is known of the input once its request line and some field lines are read.
+pub head_stuck : (name target : List ℕ) (major minor : ℕ) (front : List ℕ) (fields : List Field)
+    (tail : List ℕ)
+    → IsToken name
+    → IsTarget target
+    → major < 10
+    → minor < 10
+    → AreFieldLines front fields
+    → after crlf tail ≡ none
+    → field_line tail ≡ none
+    → head (started name target major minor (front ++ tail)) ≡ none
+head_stuck name target major minor front fields tail named aimed first second are no_end no_line =
+    head_bad_fields name target major minor (front ++ tail) named aimed first second
+      (lines_stuck front fields tail are no_end no_line (length (front ++ tail)))
+
+pub whole_head : (name target : List ℕ) (major minor : ℕ) (front : List ℕ) (fields : List Field)
+    → IsToken name
+    → IsTarget target
+    → major < 10
+    → minor < 10
+    → AreFieldLines front fields
+    → IsHead (started name target major minor (front ++ crlf))
+      (record { method = name; target = target; major = major; minor = minor; fields = fields })
+whole_head name target major minor front fields named aimed first second are =
+    let line = joined [ name, [ 32 ], target, [ 32 ], number major minor ] in
+    let shape : started name target major minor (front ++ crlf)
+        ≡ joined [ line, crlf, front, crlf ] =
+      sym (simp append_assoc refl) in
+    (line, front, shape, (number major minor, refl, named, aimed, (refl, first, second)), are)
+
+-- The head ends here, and whatever follows it is left.
+pub head_ends : (name target : List ℕ) (major minor : ℕ) (front : List ℕ) (fields : List Field)
+    (rest : List ℕ)
+    → IsToken name
+    → IsTarget target
+    → major < 10
+    → minor < 10
+    → AreFieldLines front fields
+    → head (started name target major minor (front ++ (crlf ++ rest)))
+      ≡ some (record {
+          method = name; target = target; major = major; minor = minor; fields = fields;
+        }, rest)
+head_ends name target major minor front fields rest named aimed first second are =
+    let shape : started name target major minor (front ++ (crlf ++ rest))
+        ≡ started name target major minor (front ++ crlf) ++ rest =
+      sym (simp append_assoc refl) in
+    ap head shape
+      ∙ head_complete (started name target major minor (front ++ crlf))
+          (record { method = name; target = target; major = major; minor = minor; fields = fields })
+          rest (whole_head name target major minor front fields named aimed first second are)
+
+-- ---- a line that the input ends inside
+
+-- Of two texts that go on to the same one, one is a start of the other.
+pub either_starts : (a more whole rest : List ℕ)
+    → a ++ more ≡ whole ++ rest
+    → ((over : List ℕ) × (a ≡ whole ++ over)) ⊎ ((missing : List ℕ) × (a ++ missing ≡ whole))
+either_starts a more [] rest is = inl (a, refl)
+either_starts [] more (w ∷ whole) rest is = inr (w ∷ whole, refl)
+either_starts (x ∷ a) more (w ∷ whole) rest is =
+    let same : x ≡ w = cc only is in
+    let later : a ++ more ≡ whole ++ rest = cc only is in
+    elim (either_starts a more whole rest later) [
+      | inl over ↦ inl (over.0, cc only (same, over.1))
+      | inr short ↦ inr (short.0, cc only (same, short.1))
+    ]
+
+some_is_not_none : {A : Type 0} (x : A) → some x ≢ none
+some_is_not_none x is = cc only is
+
+-- If no line is read but one is once the text goes on, then the text can go on to end that line.
+pub line_to_end : (tail more : List ℕ)
+    → field_line tail ≡ none
+    → field_line (tail ++ more) ≢ none
+    → (missing : List ℕ) × (line : List ℕ) × (field : Field)
+      × (tail ++ missing ≡ line ++ crlf)
+      × IsFieldLine line field
+line_to_end tail more none_ later = go (field_line (tail ++ more)) refl
+  where
+    Ended : Type 0
+    Ended =
+        (missing : List ℕ) × (line : List ℕ) × (field : Field)
+          × (tail ++ missing ≡ line ++ crlf)
+          × IsFieldLine line field
+
+    go : (found : Option (Field × List ℕ)) → field_line (tail ++ more) ≡ found → Ended
+    go none e = absurd (later e)
+    go (some read) e =
+        let sound = field_line_sound (tail ++ more) read.0 read.1 e in
+        let line = sound.0 in
+        let shape : tail ++ more ≡ (line ++ crlf) ++ read.1 =
+          sound.1 ∙ sym (append_assoc line crlf read.1) in
+        elim (either_starts tail more (line ++ crlf) read.1 shape) [
+          | inr short ↦ (short.0, line, read.0, short.1, sound.2)
+          | inl over ↦
+              let whole : tail ≡ line ++ (crlf ++ over.0) = over.1 ∙ append_assoc line crlf over.0 in
+              absurd (some_is_not_none (read.0, over.0)
+                (sym (ap field_line whole ∙ field_line_complete line read.0 over.0 sound.2) ∙ none_))
+        ]
+
+-- ---- one more field, in a loop
+
+pub started_grown : (name target : List ℕ) (major minor : ℕ) (text more : List ℕ)
+    → started name target major minor text ++ more ≡ started name target major minor (text ++ more)
+started_grown name target major minor text more = simp append_assoc refl
+
+pub map_snoc : {A B : Type 0} (f : A → B) (xs : List A) (x : A)
+    → map f (xs ++ [ x ]) ≡ map f xs ++ [ f x ]
+unfolding map
+map_snoc f [] x = refl
+map_snoc f (y ∷ xs) x = ap (λ later. f y ∷ later) (map_snoc f xs x)
+
+-- What stands between two offsets, when it is the start of what stands at the first.
+pub between : (input : List ℕ) (a b : ℕ) (text : List ℕ)
+    → a ≤ b
+    → drop a input ≡ text ++ drop b input
+    → span input a b ≡ text
+between input a b text ordered is =
+    append_cancel_right (span input a b) text (drop b input)
+      (sym (drop_split input a b ordered) ∙ is)
+
+pub ordered_snoc : (low : ℕ) (fields : List line-Field) (field : line-Field) (at next size : ℕ)
+    → Ordered low fields at
+    → InOrder at field next size
+    → Ordered low (fields ++ [ field ]) next
+ordered_snoc low [] field at next size ordered is =
+    (omega, is.1, is.2, is.3, omega (is.4))
+ordered_snoc low (first ∷ later) field at next size ordered is =
+    (ordered.0, ordered.1, ordered.2, ordered.3,
+      ordered_snoc (suc first.value.end) later field at next size ordered.4 is)
+
+pub ordered_wider : (low : ℕ) (fields : List line-Field) (high higher : ℕ)
+    → Ordered low fields high
+    → high ≤ higher
+    → Ordered low fields higher
+ordered_wider low [] high higher ordered wider = omega (ordered, wider)
+ordered_wider low (first ∷ later) high higher ordered wider =
+    (ordered.0, ordered.1, ordered.2, ordered.3,
+      ordered_wider (suc first.value.end) later high higher ordered.4 wider)
+
+cr_is_no_token : is_tchar 13 ≡ false
+unfolding is_tchar
+cr_is_no_token = refl
+
+-- The input ended at a part of CRLF: no field line is read there.
+pub short_no_line : (tail missing : List ℕ)
+    → tail ++ missing ≡ [ 13, 10 ]
+    → field_line tail ≡ none
+short_no_line [] missing is = nothing_is_no_line
+short_no_line (x ∷ tail) missing is =
+    let cr_ : x ≡ 13 = cc only is in
+    let stops : Stops is_tchar (x ∷ tail) = ap is_tchar cr_ ∙ cr_is_no_token in
+    bad_name [] (x ∷ tail) tt stops (inl refl)

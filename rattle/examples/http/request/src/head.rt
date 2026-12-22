@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The head of a request, as `head` of the grammar reads it: the request line, the field lines in order, and
+//! the empty line.
+
+use crate::bytes::{Match, Span, literal};
+use crate::line::{Field, Line, read_field};
+use crate::start::{Start, read_request_line};
+
+/// The head of a request, as offsets into the input.
+#[derive(Drop)]
+pub struct Request {
+    pub method: Span,
+    pub target: Span,
+    pub major: u8,
+    pub minor: u8,
+    /// The field lines, in the order in which they stand, each one that stands there.
+    pub fields: Vec<Field>,
+    /// How many bytes the head takes, the empty line included.
+    pub length: usize,
+}
+
+/// What `read_head` found.
+#[derive(Drop)]
+pub enum Parsed {
+    /// A head at the start of the input.
+    Complete(Request),
+    /// The input ended inside what may yet be a head.
+    Incomplete,
+    /// No head starts the input, however it goes on.
+    Refused,
+}
+
+/// Reads the head at the start of the input. What follows the head is left as it is.
+///
+/// The clauses are about `head` of the grammar. `sound` and `complete` say the same in the grammar's own words.
+pub fn read_head(input: &[u8]) -> Parsed
+    ensures read {
+        (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
+        → (specs.head input.now
+              ≡ Some (specs.head_of input.now request, drop request.length input.now))
+          × specs.InPlace request (length input.now)
+    }
+    ensures unread {
+        (result ≡ types.head-Parsed.Incomplete) ⊎ (result ≡ types.head-Parsed.Refused)
+        → specs.head input.now ≡ None
+    }
+    ensures refused {
+        result ≡ types.head-Parsed.Refused
+        → (more : List ℕ) → specs.head (input.now ++ more) ≡ None
+    }
+    ensures incomplete {
+        result ≡ types.head-Parsed.Incomplete
+        → (more : List ℕ) × (found : specs.Head) × specs.IsHead (input.now ++ more) found
+    }
+    ensures sound {
+        (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
+        → (input.now ≡ take request.length input.now ++ drop request.length input.now)
+          × specs.IsHead (take request.length input.now) (specs.head_of input.now request)
+    }
+    ensures complete {
+        (front rest : List ℕ) (wanted : specs.Head)
+        → input.now ≡ front ++ rest
+        → specs.IsHead front wanted
+        → (request : types.head-Request)
+          × (result ≡ types.head-Parsed.Complete request)
+          × (specs.head_of input.now request ≡ wanted)
+          × (request.length ≡ length front)
+          × (drop request.length input.now ≡ rest)
+    }
+{
+    head_at(input)
+}
+
+/// `read_head`, with all that it says in one clause.
+fn head_at(input: &[u8]) -> Parsed
+    ensures outcome { specs.HeadOutcome input.now result }
+{
+    let (line, fields_start) = match read_request_line(input) {
+        Start::Read(line, next) => (line, next),
+        Start::Incomplete => return Parsed::Incomplete,
+        Start::Refused => return Parsed::Refused,
+    };
+    let len = input.len();
+    let mut at = fields_start;
+    let mut fields = Vec::new();
+    'lines: loop {
+        match literal(input, at, &[b'\r', b'\n']) {
+            Match::Matched => break,
+            Match::Short => return Parsed::Incomplete,
+            Match::Differs => {}
+        }
+        match read_field(input, at) {
+            Line::Read(field, next) => {
+                fields.push(field);
+                at = next;
+            }
+            Line::Incomplete => return Parsed::Incomplete,
+            Line::Refused => return Parsed::Refused,
+        }
+    }
+    Parsed::Complete(Request {
+        method: line.method,
+        target: line.target,
+        major: line.major,
+        minor: line.minor,
+        fields,
+        length: at + 2,
+    })
+}
