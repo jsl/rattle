@@ -5,6 +5,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Shapes
 pub mod Slices
+pub mod Starts
 pub mod Theorems
 
 use Rattle.request.crate.needs as needs
@@ -21,7 +22,16 @@ from Rattle.request.crate.proofs.Slices use
     after_differs, drop_split, left_at_end, left_skip, left_stay, run_all, run_stops, span_empty, span_length, span_one,
     span_split, stops_back, stops_front, taken_of_left
 from Rattle.request.crate.proofs.Theorems use read_is_complete, read_is_sound, unread_is_none
-from Rattle.request.specs use All, Stops, after, field_line, has, left, span, taken
+from Rattle.request.crate.proofs.Starts use
+    after_short, cut_at, goes_on, grown, head_bad_end, head_bad_method, head_bad_target,
+    head_bad_version, method_is_token, no_space_in_nothing, other_is_no_space, run_is_target, started,
+    target_and_slash, token_and_a, not_digit, version_bad_dot, version_bad_major, version_bad_minor, version_bad_start,
+    version_ends_at_dot, version_ends_at_major, version_ends_at_minor
+from Rattle.request.specs use
+    All, LineStart, Stops, VersionOutcome, after, bytes_of, field_line, has,
+    head, left, number, span, taken
+from RattleHttp.Grammar use IsTarget, IsToken, is_vchar
+from RattleHttp.Reading use version
 from Rattle.request.types use bytes-Class
 from RattleHttp.Runs use all_append, all_of_append
 from RattleHttp.Grammar use is_blank, is_field_byte, is_tchar
@@ -474,3 +484,592 @@ line-field_at-returns-clause-outcome known =
         trimmed_.within.1,
         omega (trimmed_.within.2, two),
         omega (matched.1, two)))
+
+-- ---- the version
+
+pub start-read_version-returns-in-Short-clause-outcome {𝓁}
+    : needs.start-read_version-returns-in-Short-clause-outcome-goal {𝓁}
+start-read_version-returns-in-Short-clause-outcome known =
+    let input = known.args.input.now in
+    let at = known.args.at in
+    let cut = known.literal.ensures.short known.in-Short.is in
+    let missing = cut.0 in
+    let more = missing ++ [ 49, 46, 49 ] in
+    let further : drop at (input ++ more) ≡ number 1 1 =
+      drop_more input at more known.requires
+      ∙ sym (append_assoc (drop at input) missing [ 49, 46, 49 ])
+      ∙ ap (λ text. text ++ [ 49, 46, 49 ]) cut.1 in
+    (version_bad_start (drop at input) (after_short [ 72, 84, 84, 80, 47 ] (drop at input) missing
+          cut.1 cut.2),
+      (more, 1, 1, further, omega, omega))
+
+pub start-read_version-returns-in-Differs-clause-outcome {𝓁}
+    : needs.start-read_version-returns-in-Differs-clause-outcome-goal {𝓁}
+start-read_version-returns-in-Differs-clause-outcome known more =
+    let input = known.args.input.now in
+    let at = known.args.at in
+    let shape : drop at (input ++ more) ≡ drop at input ++ more =
+      drop_more input at more known.requires in
+    ap version shape
+      ∙ version_bad_start (drop at input ++ more)
+          (known.literal.ensures.differs known.in-Differs.is more)
+
+pub start-read_version-returns-then-at-len-clause-outcome {𝓁}
+    : needs.start-read_version-returns-then-at-len-clause-outcome-goal {𝓁}
+start-read_version-returns-then-at-len-clause-outcome known =
+    let input = known.args.input.now in
+    let at = known.args.at in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let ended : drop (at + 5) input ≡ [] =
+      drop_of_length-le input (omega (known.if-at-len.is, known.len-len.ensures.value)) in
+    let shape : drop at input ≡ [ 72, 84, 84, 80, 47 ] =
+      matched.0 ∙ ap (λ tail. 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ tail))))) ended in
+    let further : drop at (input ++ [ 49, 46, 49 ]) ≡ number 1 1 =
+      drop_more input at [ 49, 46, 49 ] known.requires
+      ∙ ap (λ text. text ++ [ 49, 46, 49 ]) shape in
+    (ap version shape ∙ version_ends_at_major, ([ 49, 46, 49 ], 1, 1, further, omega, omega))
+
+pub start-read_version-returns-then-major-gt57-clause-outcome {𝓁}
+    : needs.start-read_version-returns-then-major-gt57-clause-outcome-goal {𝓁}
+start-read_version-returns-then-major-gt57-clause-outcome known more =
+    let input = known.args.input.now in
+    let at = known.args.at in
+    let x = known.element-input.value in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let next : at + 5 + 1 ≡ at + 6 = omega in
+    let shape : drop at input ≡ 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ (x ∷ drop (at + 6) input))))) =
+      matched.0
+      ∙ ap (λ tail. 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ tail)))))
+          (drop_next input (at + 5) known.element-input.is
+            ∙ ap (λ k. x ∷ drop k input) next) in
+    let why : (x < 48) ⊎ (57 < x) =
+      elim known.after-if-major-lt48-2.branch [
+        | inl way ↦ inl way.if-major-lt48.is
+        | inr way ↦ inr way.if-major-gt57.is
+      ] in
+    ap version (drop_more input at more known.requires ∙ ap (λ text. text ++ more) shape)
+      ∙ version_bad_major x (drop (at + 6) input ++ more) (not_digit x why)
+
+pub start-read_version-returns-then-at-len-2-clause-outcome {𝓁}
+    : needs.start-read_version-returns-then-at-len-2-clause-outcome-goal {𝓁}
+start-read_version-returns-then-at-len-2-clause-outcome known =
+    let input = known.args.input.now in
+    let at = known.args.at in
+    let x = known.element-input.value in
+    let major = x - 48 in
+    let digit_ : x ≡ 48 + major = omega (known.if-major-lt48.is) in
+    let small : major < 10 = omega (known.if-major-gt57.is, known.if-major-lt48.is) in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let next : at + 5 + 1 ≡ at + 6 = omega in
+    let ended : drop (at + 6) input ≡ [] =
+      drop_of_length-le input (omega (known.if-at-len-2.is, known.len-len.ensures.value)) in
+    let shape : drop at input ≡ [ 72, 84, 84, 80, 47, 48 + major ] =
+      matched.0
+      ∙ ap (λ tail. 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ tail)))))
+          (drop_next input (at + 5) known.element-input.is
+            ∙ ap (λ k. x ∷ drop k input) next
+            ∙ ap (λ tail. x ∷ tail) ended
+            ∙ ap (λ y. [ y ]) digit_) in
+    let further : drop at (input ++ [ 46, 49 ]) ≡ number major 1 =
+      drop_more input at [ 46, 49 ] known.requires ∙ ap (λ text. text ++ [ 46, 49 ]) shape in
+    (ap version shape ∙ version_ends_at_dot major small,
+      ([ 46, 49 ], major, 1, further, small, omega))
+
+pub start-read_version-returns-then-input-ne46-clause-outcome {𝓁}
+    : needs.start-read_version-returns-then-input-ne46-clause-outcome-goal {𝓁}
+start-read_version-returns-then-input-ne46-clause-outcome known more =
+    let input = known.args.input.now in
+    let at = known.args.at in
+    let x = known.element-input.value in
+    let y = known.element-input-2.value in
+    let major = x - 48 in
+    let digit_ : x ≡ 48 + major = omega (known.if-major-lt48.is) in
+    let small : major < 10 = omega (known.if-major-gt57.is, known.if-major-lt48.is) in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let next : at + 5 + 1 ≡ at + 6 = omega in
+    let after_next : at + 6 + 1 ≡ at + 7 = omega in
+    let shape : drop at input
+        ≡ 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ ((48 + major) ∷ (y ∷ drop (at + 7) input)))))) =
+      matched.0
+      ∙ ap (λ tail. 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ tail)))))
+          (drop_next input (at + 5) known.element-input.is
+            ∙ ap (λ k. x ∷ drop k input) next
+            ∙ ap (λ tail. x ∷ tail)
+                (drop_next input (at + 6) known.element-input-2.is
+                  ∙ ap (λ k. y ∷ drop k input) after_next)
+            ∙ ap (λ z. z ∷ (y ∷ drop (at + 7) input)) digit_) in
+    ap version (drop_more input at more known.requires ∙ ap (λ text. text ++ more) shape)
+      ∙ version_bad_dot major y (drop (at + 7) input ++ more) small known.if-input-ne46.is
+
+pub start-read_version-returns-then-at-len-3-clause-outcome {𝓁}
+    : needs.start-read_version-returns-then-at-len-3-clause-outcome-goal {𝓁}
+start-read_version-returns-then-at-len-3-clause-outcome known =
+    let input = known.args.input.now in
+    let at = known.args.at in
+    let x = known.element-input.value in
+    let major = x - 48 in
+    let digit_ : x ≡ 48 + major = omega (known.if-major-lt48.is) in
+    let small : major < 10 = omega (known.if-major-gt57.is, known.if-major-lt48.is) in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let next : at + 5 + 1 ≡ at + 6 = omega in
+    let after_next : at + 6 + 1 ≡ at + 7 = omega in
+    let dot : known.element-input-2.value ≡ 46 = known.if-input-ne46.is in
+    let ended : drop (at + 7) input ≡ [] =
+      drop_of_length-le input (omega (known.if-at-len-3.is, known.len-len.ensures.value)) in
+    let shape : drop at input ≡ [ 72, 84, 84, 80, 47, 48 + major, 46 ] =
+      matched.0
+      ∙ ap (λ tail. 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ tail)))))
+          (drop_next input (at + 5) known.element-input.is
+            ∙ ap (λ k. x ∷ drop k input) next
+            ∙ ap (λ tail. x ∷ tail)
+                (drop_next input (at + 6) known.element-input-2.is
+                  ∙ ap (λ k. known.element-input-2.value ∷ drop k input) after_next
+                  ∙ ap (λ tail. known.element-input-2.value ∷ tail) ended
+                  ∙ ap (λ y. [ y ]) dot)
+            ∙ ap (λ z. [ z, 46 ]) digit_) in
+    let further : drop at (input ++ [ 49 ]) ≡ number major 1 =
+      drop_more input at [ 49 ] known.requires ∙ ap (λ text. text ++ [ 49 ]) shape in
+    (ap version shape ∙ version_ends_at_minor major small, ([ 49 ], major, 1, further, small, omega))
+
+pub start-read_version-returns-then-minor-gt57-clause-outcome {𝓁}
+    : needs.start-read_version-returns-then-minor-gt57-clause-outcome-goal {𝓁}
+start-read_version-returns-then-minor-gt57-clause-outcome known more =
+    let input = known.args.input.now in
+    let at = known.args.at in
+    let x = known.element-input.value in
+    let z = known.element-input-3.value in
+    let major = x - 48 in
+    let digit_ : x ≡ 48 + major = omega (known.if-major-lt48.is) in
+    let small : major < 10 = omega (known.if-major-gt57.is, known.if-major-lt48.is) in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let next : at + 5 + 1 ≡ at + 6 = omega in
+    let after_next : at + 6 + 1 ≡ at + 7 = omega in
+    let last : at + 7 + 1 ≡ at + 8 = omega in
+    let dot : known.element-input-2.value ≡ 46 = known.if-input-ne46.is in
+    let shape : drop at input
+        ≡ 72
+          ∷ (84
+              ∷ (84
+                  ∷ (80 ∷ (47 ∷ ((48 + major) ∷ (46 ∷ (z ∷ drop (at + 8) input))))))) =
+      matched.0
+      ∙ ap (λ tail. 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ tail)))))
+          (drop_next input (at + 5) known.element-input.is
+            ∙ ap (λ k. x ∷ drop k input) next
+            ∙ ap (λ tail. x ∷ tail)
+                (drop_next input (at + 6) known.element-input-2.is
+                  ∙ ap (λ k. known.element-input-2.value ∷ drop k input) after_next
+                  ∙ ap (λ tail. known.element-input-2.value ∷ tail)
+                      (drop_next input (at + 7) known.element-input-3.is
+                        ∙ ap (λ k. z ∷ drop k input) last)
+                  ∙ ap (λ y. y ∷ (z ∷ drop (at + 8) input)) dot)
+            ∙ ap (λ w. w ∷ (46 ∷ (z ∷ drop (at + 8) input))) digit_) in
+    let why : (z < 48) ⊎ (57 < z) =
+      elim known.after-if-minor-lt48-2.branch [
+        | inl way ↦ inl way.if-minor-lt48.is
+        | inr way ↦ inr way.if-minor-gt57.is
+      ] in
+    ap version (drop_more input at more known.requires ∙ ap (λ text. text ++ more) shape)
+      ∙ version_bad_minor major z (drop (at + 8) input ++ more) small (not_digit z why)
+
+pub start-read_version-returns-clause-outcome {𝓁}
+    : needs.start-read_version-returns-clause-outcome-goal {𝓁}
+start-read_version-returns-clause-outcome known =
+    let input = known.args.input.now in
+    let at = known.args.at in
+    let x = known.element-input.value in
+    let z = known.element-input-3.value in
+    let major = x - 48 in
+    let minor = z - 48 in
+    let major_digit : x ≡ 48 + major = omega (known.if-major-lt48.is) in
+    let minor_digit : z ≡ 48 + minor = omega (known.if-minor-lt48.is) in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let next : at + 5 + 1 ≡ at + 6 = omega in
+    let after_next : at + 6 + 1 ≡ at + 7 = omega in
+    let last : at + 7 + 1 ≡ at + 8 = omega in
+    let dot : known.element-input-2.value ≡ 46 = known.if-input-ne46.is in
+    let shape : drop at input ≡ number major minor ++ drop (at + 8) input =
+      matched.0
+      ∙ ap (λ tail. 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ tail)))))
+          (drop_next input (at + 5) known.element-input.is
+            ∙ ap (λ k. x ∷ drop k input) next
+            ∙ ap (λ tail. x ∷ tail)
+                (drop_next input (at + 6) known.element-input-2.is
+                  ∙ ap (λ k. known.element-input-2.value ∷ drop k input) after_next
+                  ∙ ap (λ tail. known.element-input-2.value ∷ tail)
+                      (drop_next input (at + 7) known.element-input-3.is
+                        ∙ ap (λ k. z ∷ drop k input) last
+                        ∙ ap (λ w. w ∷ drop (at + 8) input) minor_digit)
+                  ∙ ap (λ y. y ∷ ((48 + minor) ∷ drop (at + 8) input)) dot)
+            ∙ ap (λ w. w ∷ (46 ∷ ((48 + minor) ∷ drop (at + 8) input))) major_digit) in
+    (shape, omega (known.if-major-gt57.is, known.if-major-lt48.is),
+      omega (known.if-minor-gt57.is, known.if-minor-lt48.is),
+      omega (known.if-at-len-3.is, known.len-len.ensures.value))
+
+-- ---- the request line
+
+pub start-read_request_line-returns-then-method_end-len-clause-outcome {𝓁}
+    : needs.start-read_request_line-returns-then-method_end-len-clause-outcome-goal {𝓁}
+start-read_request_line-returns-then-method_end-len-clause-outcome known =
+    let input = known.args.input.now in
+    let me = known.scan-method_end.result in
+    let name = span input 0 me in
+    let token : All is_tchar name =
+      run_all is_tchar input 0 me known.scan-method_end.ensures.found in
+    let ended : drop me input ≡ [] =
+      drop_of_length-le input (omega (known.if-method_end-len.is, known.len-len.ensures.value)) in
+    let shape : input ≡ name ++ [] =
+      drop_split input 0 me omega ∙ ap (λ tail. name ++ tail) ended in
+    let none_ : head input ≡ None =
+      ap head shape ∙ head_bad_method name [] token tt (inr no_space_in_nothing) in
+    let more : List ℕ = [ 97, 32, 47, 32 ] ++ (number 1 1 ++ [ 13, 10, 13, 10 ]) in
+    let whole : input ++ more ≡ started (name ++ [ 97 ]) [ 47 ] 1 1 [ 13, 10 ] =
+      ap (λ text. text ++ more) (shape ∙ append-nil name)
+      ∙ sym (append_assoc name [ 97 ]
+          ([ 32, 47, 32 ] ++ (number 1 1 ++ [ 13, 10, 13, 10 ]))) in
+    goes_on input more (name ++ [ 97 ]) [ 47 ] 1 1 none_ whole (token_and_a name token)
+      (target_and_slash [] tt) omega omega
+
+pub start-read_request_line-returns-then-input-ne32-clause-outcome {𝓁}
+    : needs.start-read_request_line-returns-then-input-ne32-clause-outcome-goal {𝓁}
+start-read_request_line-returns-then-input-ne32-clause-outcome known more =
+    let input = known.args.input.now in
+    let me = known.scan-method_end.result in
+    let name = span input 0 me in
+    let tail = drop me input in
+    let inside : me < length input =
+      omega (known.if-method_end-len.is, known.len-len.ensures.value,
+        known.scan-method_end.ensures.within.1) in
+    let token : All is_tchar name =
+      run_all is_tchar input 0 me known.scan-method_end.ensures.found in
+    let nonempty : tail ≢ [] =
+      λ empty. absurd (omega (ap length empty, length-drop me input, inside)) in
+    let stops : Stops is_tchar (tail ++ more) =
+      stops_more is_tchar tail more
+        (run_stops is_tchar input 0 me known.scan-method_end.ensures.rest) nonempty in
+    let shape : input ++ more ≡ name ++ (tail ++ more) =
+      ap (λ text. text ++ more) (drop_split input 0 me omega) ∙ append_assoc name tail more in
+    let why : (name ≡ []) ⊎ (after [ 32 ] (tail ++ more) ≡ None) =
+      elim known.after-if-method_end-eq0-2.branch [
+        | inl way ↦ inl (span_empty input 0 me (omega (way.if-method_end-eq0.is)))
+        | inr way ↦
+            inr (ap (λ text. after [ 32 ] (text ++ more))
+                (drop_next input me way.element-input.is)
+              ∙ other_is_no_space way.element-input.value (drop (me + 1) input ++ more)
+                  way.if-input-ne32.is)
+      ] in
+    ap head shape ∙ head_bad_method name (tail ++ more) token stops why
+
+pub start-read_request_line-returns-then-target_end-len-clause-outcome {𝓁}
+    : needs.start-read_request_line-returns-then-target_end-len-clause-outcome-goal {𝓁}
+start-read_request_line-returns-then-target_end-len-clause-outcome known =
+    let input = known.args.input.now in
+    let me = known.scan-method_end.result in
+    let t0 = known.target_start.result in
+    let te = known.scan-target_end.result in
+    let name = span input 0 me in
+    let target = span input t0 te in
+    let named : IsToken name =
+      method_is_token input me known.scan-method_end.ensures.found
+        (omega (known.scan-method_end.ensures.within.1))
+        (λ zero_. known.if-method_end-eq0.is zero_) in
+    let visible : All is_vchar target =
+      run_all is_vchar input t0 te known.scan-target_end.ensures.found in
+    let ended : drop te input ≡ [] =
+      drop_of_length-le input (omega (known.if-target_end-len.is, known.len-len.ensures.value)) in
+    let rest : drop t0 input ≡ target ++ [] =
+      drop_split input t0 te known.scan-target_end.ensures.within.0
+      ∙ ap (λ tail. target ++ tail) ended in
+    let space_ : get_elem? input me ≡ Some 32 =
+      known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne32.is in
+    let shape : input ≡ name ++ (32 ∷ (target ++ [])) =
+      cut_at input 0 me t0 omega space_ known.target_start.is
+      ∙ ap (λ tail. name ++ (32 ∷ tail)) rest in
+    let none_ : head input ≡ None =
+      ap head shape ∙ head_bad_target name target [] named visible tt (inr no_space_in_nothing) in
+    let more : List ℕ = [ 47, 32 ] ++ (number 1 1 ++ [ 13, 10, 13, 10 ]) in
+    let whole : input ++ more ≡ started name (target ++ [ 47 ]) 1 1 [ 13, 10 ] =
+      ap (λ text. text ++ more) (shape ∙ ap (λ text. name ++ (32 ∷ text)) (append-nil target))
+      ∙ append_assoc name (32 ∷ target) more
+      ∙ ap (λ text. name ++ (32 ∷ text))
+          (sym (append_assoc target [ 47 ] (32 ∷ (number 1 1 ++ [ 13, 10, 13, 10 ])))) in
+    goes_on input more name (target ++ [ 47 ]) 1 1 none_ whole named
+      (target_and_slash target visible) omega omega
+
+pub start-read_request_line-returns-then-input-ne32-2-clause-outcome {𝓁}
+    : needs.start-read_request_line-returns-then-input-ne32-2-clause-outcome-goal {𝓁}
+start-read_request_line-returns-then-input-ne32-2-clause-outcome known more =
+    let input = known.args.input.now in
+    let me = known.scan-method_end.result in
+    let t0 = known.target_start.result in
+    let te = known.scan-target_end.result in
+    let name = span input 0 me in
+    let target = span input t0 te in
+    let tail = drop te input in
+    let named : IsToken name =
+      method_is_token input me known.scan-method_end.ensures.found
+        (omega (known.scan-method_end.ensures.within.1))
+        (λ zero_. known.if-method_end-eq0.is zero_) in
+    let visible : All is_vchar target =
+      run_all is_vchar input t0 te known.scan-target_end.ensures.found in
+    let inside : te < length input =
+      omega (known.if-target_end-len.is, known.len-len.ensures.value,
+        known.scan-target_end.ensures.within.1) in
+    let nonempty : tail ≢ [] =
+      λ empty. absurd (omega (ap length empty, length-drop te input, inside)) in
+    let stops : Stops is_vchar (tail ++ more) =
+      stops_more is_vchar tail more
+        (run_stops is_vchar input t0 te known.scan-target_end.ensures.rest) nonempty in
+    let space_ : get_elem? input me ≡ Some 32 =
+      known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne32.is in
+    let shape : input ++ more ≡ name ++ (32 ∷ (target ++ (tail ++ more))) =
+      ap (λ text. text ++ more)
+          (cut_at input 0 me t0 omega space_ known.target_start.is
+            ∙ ap (λ rest. name ++ (32 ∷ rest))
+                (drop_split input t0 te known.scan-target_end.ensures.within.0))
+      ∙ append_assoc name (32 ∷ (target ++ tail)) more
+      ∙ ap (λ text. name ++ (32 ∷ text)) (append_assoc target tail more) in
+    let why : (target ≡ []) ⊎ (after [ 32 ] (tail ++ more) ≡ None) =
+      elim known.after-if-target_end-target_start-2.branch [
+        | inl way ↦
+            inl (span_empty input t0 te (omega (way.if-target_end-target_start.is)))
+        | inr way ↦
+            inr (ap (λ text. after [ 32 ] (text ++ more))
+                (drop_next input te way.element-input-2.is)
+              ∙ other_is_no_space way.element-input-2.value (drop (te + 1) input ++ more)
+                  way.if-input-ne32-else-target_end-target_start.is)
+      ] in
+    ap head shape ∙ head_bad_target name target (tail ++ more) named visible stops why
+
+-- The input from its start, up to where the version should stand.
+up_to_version : (input : List ℕ) (me t0 te v0 : ℕ)
+    → get_elem? input me ≡ Some 32
+    → t0 ≡ me + 1
+    → t0 ≤ te
+    → get_elem? input te ≡ Some 32
+    → v0 ≡ te + 1
+    → input ≡ span input 0 me ++ (32 ∷ (span input t0 te ++ (32 ∷ drop v0 input)))
+up_to_version input me t0 te v0 first next ordered second last =
+    cut_at input 0 me t0 omega first next
+      ∙ ap (λ rest. span input 0 me ++ (32 ∷ rest)) (cut_at input t0 te v0 ordered second last)
+
+pub start-read_request_line-returns-in-Incomplete-clause-outcome {𝓁}
+    : needs.start-read_request_line-returns-in-Incomplete-clause-outcome-goal {𝓁}
+start-read_request_line-returns-in-Incomplete-clause-outcome known =
+    let input = known.args.input.now in
+    let me = known.scan-method_end.result in
+    let t0 = known.target_start.result in
+    let te = known.scan-target_end.result in
+    let v0 = known.version_start.result in
+    let name = span input 0 me in
+    let target = span input t0 te in
+    let named : IsToken name =
+      method_is_token input me known.scan-method_end.ensures.found
+        (omega (known.scan-method_end.ensures.within.1))
+        (λ zero_. known.if-method_end-eq0.is zero_) in
+    let aimed : IsTarget target =
+      run_is_target input t0 te known.scan-target_end.ensures.found
+        known.scan-target_end.ensures.within.0 known.scan-target_end.ensures.within.1
+        known.if-target_end-target_start.is in
+    let shape : input ≡ name ++ (32 ∷ (target ++ (32 ∷ drop v0 input))) =
+      up_to_version input me t0 te v0
+        (known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne32.is) known.target_start.is
+        known.scan-target_end.ensures.within.0
+        (known.element-input-2.is
+          ∙ ap (λ x. Some x) known.if-input-ne32-else-target_end-target_start.is)
+        known.version_start.is in
+    let outcome = subst (VersionOutcome input v0) known.in-Incomplete.is
+        known.read_version.ensures.outcome in
+    let none_ : head input ≡ None =
+      ap head shape ∙ head_bad_version name target (drop v0 input) named aimed outcome.0 in
+    let cut = outcome.1 in
+    let added = cut.0 in
+    let major = cut.1 in
+    let minor = cut.2 in
+    let within : v0 ≤ length input =
+      omega (known.version_start.is, known.if-target_end-len.is, known.len-len.ensures.value,
+        known.scan-target_end.ensures.within.1) in
+    let version_is : drop v0 input ++ added ≡ number major minor =
+      sym (drop_more input v0 added within) ∙ cut.3 in
+    let more : List ℕ = added ++ [ 13, 10, 13, 10 ] in
+    let whole : input ++ more ≡ started name target major minor [ 13, 10 ] =
+      grown input name target (drop v0 input) more shape
+      ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text))))
+          (sym (append_assoc (drop v0 input) added [ 13, 10, 13, 10 ])
+            ∙ ap (λ text. text ++ [ 13, 10, 13, 10 ]) version_is) in
+    goes_on input more name target major minor none_ whole named aimed cut.4 cut.5
+
+pub start-read_request_line-returns-in-Refused-clause-outcome {𝓁}
+    : needs.start-read_request_line-returns-in-Refused-clause-outcome-goal {𝓁}
+start-read_request_line-returns-in-Refused-clause-outcome known more =
+    let input = known.args.input.now in
+    let me = known.scan-method_end.result in
+    let t0 = known.target_start.result in
+    let te = known.scan-target_end.result in
+    let v0 = known.version_start.result in
+    let name = span input 0 me in
+    let target = span input t0 te in
+    let named : IsToken name =
+      method_is_token input me known.scan-method_end.ensures.found
+        (omega (known.scan-method_end.ensures.within.1))
+        (λ zero_. known.if-method_end-eq0.is zero_) in
+    let aimed : IsTarget target =
+      run_is_target input t0 te known.scan-target_end.ensures.found
+        known.scan-target_end.ensures.within.0 known.scan-target_end.ensures.within.1
+        known.if-target_end-target_start.is in
+    let shape : input ≡ name ++ (32 ∷ (target ++ (32 ∷ drop v0 input))) =
+      up_to_version input me t0 te v0
+        (known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne32.is) known.target_start.is
+        known.scan-target_end.ensures.within.0
+        (known.element-input-2.is
+          ∙ ap (λ x. Some x) known.if-input-ne32-else-target_end-target_start.is)
+        known.version_start.is in
+    let outcome = subst (VersionOutcome input v0) known.in-Refused.is
+        known.read_version.ensures.outcome in
+    let within : v0 ≤ length input =
+      omega (known.version_start.is, known.if-target_end-len.is, known.len-len.ensures.value,
+        known.scan-target_end.ensures.within.1) in
+    let none_ : version (drop v0 input ++ more) ≡ None =
+      sym (ap version (drop_more input v0 more within)) ∙ outcome more in
+    ap head (grown input name target (drop v0 input) more shape)
+      ∙ head_bad_version name target (drop v0 input ++ more) named aimed none_
+
+pub start-read_request_line-returns-in-Short-clause-outcome {𝓁}
+    : needs.start-read_request_line-returns-in-Short-clause-outcome-goal {𝓁}
+start-read_request_line-returns-in-Short-clause-outcome known =
+    let input = known.args.input.now in
+    let me = known.scan-method_end.result in
+    let t0 = known.target_start.result in
+    let te = known.scan-target_end.result in
+    let v0 = known.version_start.result in
+    let vend = known.version_end.result in
+    let name = span input 0 me in
+    let target = span input t0 te in
+    let major = known.in-Read.field-0 in
+    let minor = known.in-Read.field-1 in
+    let tail = drop vend input in
+    let named : IsToken name =
+      method_is_token input me known.scan-method_end.ensures.found
+        (omega (known.scan-method_end.ensures.within.1))
+        (λ zero_. known.if-method_end-eq0.is zero_) in
+    let aimed : IsTarget target =
+      run_is_target input t0 te known.scan-target_end.ensures.found
+        known.scan-target_end.ensures.within.0 known.scan-target_end.ensures.within.1
+        known.if-target_end-target_start.is in
+    let outcome = subst (VersionOutcome input v0) known.in-Read.is
+        known.read_version.ensures.outcome in
+    let numbered : drop v0 input ≡ number major minor ++ tail =
+      outcome.0 ∙ ap (λ k. number major minor ++ drop k input) (sym known.version_end.is) in
+    let shape : input ≡ name ++ (32 ∷ (target ++ (32 ∷ (number major minor ++ tail)))) =
+      up_to_version input me t0 te v0
+        (known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne32.is) known.target_start.is
+        known.scan-target_end.ensures.within.0
+        (known.element-input-2.is
+          ∙ ap (λ x. Some x) known.if-input-ne32-else-target_end-target_start.is)
+        known.version_start.is
+      ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text)))) numbered in
+    let cut = known.literal.ensures.short known.in-Short.is in
+    let missing = cut.0 in
+    let none_ : head input ≡ None =
+      ap head shape
+      ∙ head_bad_end name target major minor tail named aimed outcome.1 outcome.2
+          (after_short [ 13, 10 ] tail missing cut.1 cut.2) in
+    let more : List ℕ = missing ++ [ 13, 10 ] in
+    let ended : (number major minor ++ tail) ++ more ≡ number major minor ++ [ 13, 10, 13, 10 ] =
+      append_assoc (number major minor) tail more
+      ∙ ap (λ text. number major minor ++ text)
+          (sym (append_assoc tail missing [ 13, 10 ]) ∙ ap (λ text. text ++ [ 13, 10 ]) cut.1) in
+    let whole : input ++ more ≡ started name target major minor [ 13, 10 ] =
+      grown input name target (number major minor ++ tail) more shape
+      ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text)))) ended in
+    goes_on input more name target major minor none_ whole named aimed outcome.1 outcome.2
+
+pub start-read_request_line-returns-in-Differs-clause-outcome {𝓁}
+    : needs.start-read_request_line-returns-in-Differs-clause-outcome-goal {𝓁}
+start-read_request_line-returns-in-Differs-clause-outcome known more =
+    let input = known.args.input.now in
+    let me = known.scan-method_end.result in
+    let t0 = known.target_start.result in
+    let te = known.scan-target_end.result in
+    let v0 = known.version_start.result in
+    let vend = known.version_end.result in
+    let name = span input 0 me in
+    let target = span input t0 te in
+    let major = known.in-Read.field-0 in
+    let minor = known.in-Read.field-1 in
+    let tail = drop vend input in
+    let named : IsToken name =
+      method_is_token input me known.scan-method_end.ensures.found
+        (omega (known.scan-method_end.ensures.within.1))
+        (λ zero_. known.if-method_end-eq0.is zero_) in
+    let aimed : IsTarget target =
+      run_is_target input t0 te known.scan-target_end.ensures.found
+        known.scan-target_end.ensures.within.0 known.scan-target_end.ensures.within.1
+        known.if-target_end-target_start.is in
+    let outcome = subst (VersionOutcome input v0) known.in-Read.is
+        known.read_version.ensures.outcome in
+    let numbered : drop v0 input ≡ number major minor ++ tail =
+      outcome.0 ∙ ap (λ k. number major minor ++ drop k input) (sym known.version_end.is) in
+    let shape : input ≡ name ++ (32 ∷ (target ++ (32 ∷ (number major minor ++ tail)))) =
+      up_to_version input me t0 te v0
+        (known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne32.is) known.target_start.is
+        known.scan-target_end.ensures.within.0
+        (known.element-input-2.is
+          ∙ ap (λ x. Some x) known.if-input-ne32-else-target_end-target_start.is)
+        known.version_start.is
+      ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text)))) numbered in
+    let further : input ++ more
+        ≡ name ++ (32 ∷ (target ++ (32 ∷ (number major minor ++ (tail ++ more))))) =
+      grown input name target (number major minor ++ tail) more shape
+      ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text))))
+          (append_assoc (number major minor) tail more) in
+    ap head further
+      ∙ head_bad_end name target major minor (tail ++ more) named aimed outcome.1 outcome.2
+          (known.literal.ensures.differs known.in-Differs.is more)
+
+pub start-read_request_line-returns-clause-outcome {𝓁}
+    : needs.start-read_request_line-returns-clause-outcome-goal {𝓁}
+start-read_request_line-returns-clause-outcome known =
+    let input = known.args.input.now in
+    let me = known.scan-method_end.result in
+    let t0 = known.target_start.result in
+    let te = known.scan-target_end.result in
+    let v0 = known.version_start.result in
+    let vend = known.version_end.result in
+    let name = span input 0 me in
+    let target = span input t0 te in
+    let major = known.in-Read.field-0 in
+    let minor = known.in-Read.field-1 in
+    let named : IsToken name =
+      method_is_token input me known.scan-method_end.ensures.found
+        (omega (known.scan-method_end.ensures.within.1))
+        (λ zero_. known.if-method_end-eq0.is zero_) in
+    let aimed : IsTarget target =
+      run_is_target input t0 te known.scan-target_end.ensures.found
+        known.scan-target_end.ensures.within.0 known.scan-target_end.ensures.within.1
+        known.if-target_end-target_start.is in
+    let outcome = subst (VersionOutcome input v0) known.in-Read.is
+        known.read_version.ensures.outcome in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let ended : drop vend input ≡ 13 ∷ (10 ∷ drop (vend + 2) input) = matched.0 in
+    let numbered : drop v0 input ≡ number major minor ++ (13 ∷ (10 ∷ drop (vend + 2) input)) =
+      outcome.0
+      ∙ ap (λ k. number major minor ++ drop k input) (sym known.version_end.is)
+      ∙ ap (λ text. number major minor ++ text) ended in
+    let shape : input
+        ≡ name
+          ++ (32
+              ∷ (target
+                  ++ (32 ∷ (number major minor ++ (13 ∷ (10 ∷ drop (vend + 2) input)))))) =
+      up_to_version input me t0 te v0
+        (known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne32.is) known.target_start.is
+        known.scan-target_end.ensures.within.0
+        (known.element-input-2.is
+          ∙ ap (λ x. Some x) known.if-input-ne32-else-target_end-target_start.is)
+        known.version_start.is
+      ∙ ap (λ text. name ++ (32 ∷ (target ++ (32 ∷ text)))) numbered in
+    (shape, named, aimed, outcome.1, outcome.2, refl,
+      omega (known.if-method_end-eq0.is),
+      omega (known.target_start.is),
+      omega (known.if-target_end-target_start.is, known.scan-target_end.ensures.within.0),
+      omega (known.version_start.is, known.version_end.is),
+      omega (matched.1))
