@@ -1,0 +1,298 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `request` does with a head that `head` reads, and what `host_rule` of the grammar makes of each shape
+-- that the code tells apart. Nothing here is about a goal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from RattleHttp.Grammar use Field, Head, is_digit
+from RattleHttp.Heads use head_complete, head_sound
+from RattleHttp.Host use
+    all_digits, host_allowed, host_rule, host_values, is_address_byte, is_host_name, is_host_value,
+    is_literal, is_name_byte, is_port_part, lower
+from RattleHttp.Reading use and_then, head, left, taken
+from RattleHttp.Requests use request
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.request.specs use Bounded, bytes_of, field_of, span
+from Rattle.request.types use line-Field
+from native.Bool use eqb
+from native.List use drop, drop-take, drop_of_length-le, get_elem?, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- `request`, from `head`
+
+pub no_head : (text : List ℕ) → head text ≡ none → request text ≡ none
+unfolding request and_then
+no_head text nothing = rw nothing refl
+
+pub allowed : (text : List ℕ) (found : Head) (rest : List ℕ)
+    → head text ≡ some (found, rest)
+    → host_rule found ≡ true
+    → request text ≡ some (found, rest)
+unfolding request and_then
+allowed text found rest is rule = rw (is, rule) refl
+
+-- A head that does not keep the rule stays the only head of the text, however it goes on.
+pub denied : (text : List ℕ) (found : Head) (rest : List ℕ)
+    → head text ≡ some (found, rest)
+    → host_rule found ≡ false
+    → (more : List ℕ) → request (text ++ more) ≡ none
+unfolding request and_then
+denied text found rest is rule more =
+    let it = head_sound text found rest is in
+    let shape : text ++ more ≡ it.0 ++ (rest ++ more) =
+      ap (λ front. front ++ more) it.1 ∙ append_assoc it.0 rest more in
+    let again : head (text ++ more) ≡ some (found, rest ++ more) =
+      ap head shape ∙ head_complete it.0 found (rest ++ more) it.2 in
+    rw (again, rule) refl
+
+-- ---- the port
+
+pub digits : (text : List ℕ) → all_digits text ≡ eqb (length (left is_digit text)) 0
+unfolding all_digits left cond
+digits [] = refl
+digits (x ∷ xs) = go (digits xs) (is_digit x) refl
+  where
+    go : all_digits xs ≡ eqb (length (left is_digit xs)) 0
+        → (b : Bool) → is_digit x ≡ b
+        → (is_digit x && all_digits xs) ≡ eqb (length (cond (is_digit x) (left is_digit xs) (x ∷ xs))) 0
+    go later true e = rw (e, later) refl
+    go later false e = grind (e)
+
+pub port_empty : is_port_part [] ≡ true
+unfolding is_port_part
+port_empty = refl
+
+pub port_no_colon : (x : ℕ) (rest : List ℕ) → x ≢ 58 → is_port_part (x ∷ rest) ≡ false
+unfolding is_port_part
+port_no_colon x rest other =
+    let not_it : eqb x 58 ≡ false = grind only (other) in
+    rw not_it refl
+
+pub port_colon : (x : ℕ) (rest : List ℕ) → x ≡ 58 → is_port_part (x ∷ rest) ≡ all_digits rest
+unfolding is_port_part
+port_colon x rest is = rw is refl
+
+-- ---- the value
+
+pub value_empty : is_host_value [] ≡ true
+unfolding is_host_value
+value_empty = refl
+
+pub value_bracket : (x : ℕ) (rest : List ℕ) → x ≡ 91 → is_host_value (x ∷ rest) ≡ is_literal rest
+unfolding is_host_value
+value_bracket x rest is = rw is refl
+
+pub value_name : (x : ℕ) (rest : List ℕ) → x ≢ 91
+    → is_host_value (x ∷ rest) ≡ is_port_part (left is_name_byte (x ∷ rest))
+unfolding is_host_value
+value_name x rest other =
+    let not_it : eqb x 91 ≡ false = grind only (other) in
+    rw not_it refl
+
+pub literal_no_address : (text : List ℕ) → taken is_address_byte text ≡ [] → is_literal text ≡ false
+unfolding is_literal
+literal_no_address text none_ = rw none_ refl
+
+pub literal_no_end : (text : List ℕ) → left is_address_byte text ≡ [] → is_literal text ≡ false
+unfolding is_literal
+literal_no_end text nothing = go (taken is_address_byte text) refl
+  where
+    go : (front : List ℕ) → taken is_address_byte text ≡ front → is_literal text ≡ false
+    go [] e = literal_no_address text e
+    go (y ∷ ys) e = rw (e, nothing) refl
+
+pub literal_other_end : (text : List ℕ) (x : ℕ) (rest : List ℕ)
+    → left is_address_byte text ≡ x ∷ rest
+    → x ≢ 93
+    → is_literal text ≡ false
+unfolding is_literal
+literal_other_end text x rest is other = go (taken is_address_byte text) refl
+  where
+    go : (front : List ℕ) → taken is_address_byte text ≡ front → is_literal text ≡ false
+    go [] e = literal_no_address text e
+    go (y ∷ ys) e =
+        let not_it : eqb x 93 ≡ false = grind only (other) in
+        rw (e, is, not_it) refl
+
+pub literal_end : (text : List ℕ) (x : ℕ) (rest : List ℕ)
+    → taken is_address_byte text ≢ []
+    → left is_address_byte text ≡ x ∷ rest
+    → x ≡ 93
+    → is_literal text ≡ is_port_part rest
+unfolding is_literal
+literal_end text x rest some_ is end_ = go (taken is_address_byte text) refl
+  where
+    go : (front : List ℕ) → taken is_address_byte text ≡ front → is_literal text ≡ is_port_part rest
+    go [] e = absurd (some_ e)
+    go (y ∷ ys) e = rw (e, is, end_) refl
+
+-- ---- the name
+
+abbrev either : ℕ → ℕ → ℕ → Bool
+either byte small capital = eqb byte small || eqb byte capital
+
+lower_is : (byte small capital : ℕ) → small ≡ capital + 32 → 65 ≤ capital → capital ≤ 90
+    → eqb (lower byte) small ≡ either byte small capital
+unfolding lower
+lower_is byte small capital shift low high = grind
+
+pub name_of_four : (a b c d : ℕ)
+    → is_host_name [ a, b, c, d ]
+      ≡ (either a 104 72 && either b 111 79 && either c 115 83 && either d 116 84)
+unfolding is_host_name
+name_of_four a b c d =
+    rw (lower_is a 104 72 refl omega omega, lower_is b 111 79 refl omega omega,
+        lower_is c 115 83 refl omega omega, lower_is d 116 84 refl omega omega) refl
+
+pub name_of_other_length : (name : List ℕ) → length name ≢ 4 → is_host_name name ≡ false
+unfolding is_host_name
+name_of_other_length [] other = refl
+name_of_other_length (a ∷ []) other = refl
+name_of_other_length (a ∷ b ∷ []) other = refl
+name_of_other_length (a ∷ b ∷ c ∷ []) other = refl
+name_of_other_length (a ∷ b ∷ c ∷ d ∷ []) other = absurd (other refl)
+name_of_other_length (a ∷ b ∷ c ∷ d ∷ e ∷ more) other = refl
+
+pub four : (name : List ℕ) → length name ≡ 4
+    → (a : ℕ) × (b : ℕ) × (c : ℕ) × (d : ℕ) × (name ≡ [ a, b, c, d ])
+four [] is = absurd omega
+four (a ∷ []) is = absurd omega
+four (a ∷ b ∷ []) is = absurd omega
+four (a ∷ b ∷ c ∷ []) is = absurd omega
+four (a ∷ b ∷ c ∷ d ∷ []) is = (a, b, c, d, refl)
+four (a ∷ b ∷ c ∷ d ∷ e ∷ more) is = absurd omega
+
+-- four bytes, each of them `h`, `o`, `s` and `t` in either case
+pub name_read : (name : List ℕ) (w x y z : ℕ)
+    → length name ≡ 4
+    → get_elem? name 0 ≡ some w
+    → get_elem? name 1 ≡ some x
+    → get_elem? name 2 ≡ some y
+    → get_elem? name 3 ≡ some z
+    → (w ≡ 104) ⊎ (w ≡ 72)
+    → (x ≡ 111) ⊎ (x ≡ 79)
+    → (y ≡ 115) ⊎ (y ≡ 83)
+    → (z ≡ 116) ⊎ (z ≡ 84)
+    → is_host_name name ≡ true
+name_read name w x y z size first second third fourth h o s t =
+    let it = four name size in
+    let a : it.0 ≡ w = cc only (it.4, first) in
+    let b : it.1 ≡ x = cc only (it.4, second) in
+    let c : it.2 ≡ y = cc only (it.4, third) in
+    let d : it.3 ≡ z = cc only (it.4, fourth) in
+    ap is_host_name it.4 ∙ name_of_four it.0 it.1 it.2 it.3
+      ∙ rw (matching it.0 104 72 (rw a h), matching it.1 111 79 (rw b o),
+          matching it.2 115 83 (rw c s), matching it.3 116 84 (rw d t)) refl
+  where
+    matching : (byte small capital : ℕ) → (byte ≡ small) ⊎ (byte ≡ capital)
+        → either byte small capital ≡ true
+    matching byte small capital (inl is) = grind (is)
+    matching byte small capital (inr is) = grind (is)
+
+differing : (byte small capital : ℕ) → byte ≢ small → byte ≢ capital
+    → either byte small capital ≡ false
+differing byte small capital one other = grind only (one, other)
+
+pub first_differs : (name : List ℕ) (w : ℕ) → length name ≡ 4 → get_elem? name 0 ≡ some w
+    → w ≢ 104 → w ≢ 72 → is_host_name name ≡ false
+first_differs name w size found one other =
+    let it = four name size in
+    let same : it.0 ≡ w = cc only (it.4, found) in
+    ap is_host_name it.4 ∙ name_of_four it.0 it.1 it.2 it.3
+      ∙ rw (same, differing w 104 72 one other) refl
+
+pub second_differs : (name : List ℕ) (w : ℕ) → length name ≡ 4 → get_elem? name 1 ≡ some w
+    → w ≢ 111 → w ≢ 79 → is_host_name name ≡ false
+second_differs name w size found one other =
+    let it = four name size in
+    let same : it.1 ≡ w = cc only (it.4, found) in
+    ap is_host_name it.4 ∙ name_of_four it.0 it.1 it.2 it.3
+      ∙ rw (same, differing w 111 79 one other) (grind)
+
+pub third_differs : (name : List ℕ) (w : ℕ) → length name ≡ 4 → get_elem? name 2 ≡ some w
+    → w ≢ 115 → w ≢ 83 → is_host_name name ≡ false
+third_differs name w size found one other =
+    let it = four name size in
+    let same : it.2 ≡ w = cc only (it.4, found) in
+    ap is_host_name it.4 ∙ name_of_four it.0 it.1 it.2 it.3
+      ∙ rw (same, differing w 115 83 one other) (grind)
+
+pub fourth_differs : (name : List ℕ) (w : ℕ) → length name ≡ 4 → get_elem? name 3 ≡ some w
+    → w ≢ 116 → w ≢ 84 → is_host_name name ≡ false
+fourth_differs name w size found one other =
+    let it = four name size in
+    let same : it.3 ≡ w = cc only (it.4, found) in
+    ap is_host_name it.4 ∙ name_of_four it.0 it.1 it.2 it.3
+      ∙ rw (same, differing w 116 84 one other) (grind)
+
+pub none_seen : {A : Type 0} (found : Option A)
+    → false ≡ elim found [ some _ ↦ true | none ↦ false ]
+    → found ≡ none
+none_seen none is = refl
+none_seen (some x) is = absurd (cc only is)
+
+pub one_seen : {A : Type 0} (found : Option A)
+    → true ≡ elim found [ some _ ↦ true | none ↦ false ]
+    → (x : A) × (found ≡ some x)
+one_seen none is = absurd (cc only is)
+one_seen (some x) is = (x, refl)
+
+-- ---- the fields, one after another
+
+-- a span, as a slice of the input gives it
+pub between_is_span : (input : List ℕ) (a b : ℕ) → drop a (take b input) ≡ span input a b
+between_is_span input a b = drop-take a b input
+
+-- the values of the Host fields from field `i` on
+pub values_step : (input : List ℕ) (fields : List line-Field) (i : ℕ) (field : line-Field)
+    → get_elem? fields i ≡ some field
+    → host_values (map (field_of input) (drop i fields))
+      ≡ cond (is_host_name (bytes_of input field.name))
+        (bytes_of input field.value ∷ host_values (map (field_of input) (drop (i + 1) fields)))
+        (host_values (map (field_of input) (drop (i + 1) fields)))
+unfolding host_values map
+values_step input fields i field found = rw (drop_next fields i found) refl
+
+pub bounded_step : (fields : List line-Field) (size i : ℕ) (field : line-Field)
+    → get_elem? fields i ≡ some field
+    → Bounded (drop i fields) size
+    → (field.name.start ≤ field.name.end)
+      × (field.name.end ≤ size)
+      × (field.value.start ≤ field.value.end)
+      × (field.value.end ≤ size)
+      × Bounded (drop (i + 1) fields) size
+bounded_step fields size i field found bounded =
+    subst (λ text. Bounded text size) (drop_next fields i found) bounded
+
+pub no_more_values : (input : List ℕ) (fields : List line-Field) (i : ℕ)
+    → length fields ≤ i
+    → host_values (map (field_of input) (drop i fields)) ≡ []
+unfolding host_values map
+no_more_values input fields i past =
+    ap (λ text. host_values (map (field_of input) text)) (drop_of_length-le fields past)
+
+-- ---- how many values there are
+
+pub two_values : (major minor : ℕ) (first second : List ℕ) (more : List (List ℕ))
+    → host_allowed major minor (first ∷ second ∷ more) ≡ false
+unfolding host_allowed
+two_values major minor first second more = refl
+
+pub one_value : (major minor : ℕ) (value : List ℕ)
+    → host_allowed major minor [ value ] ≡ is_host_value value
+unfolding host_allowed
+one_value major minor value = refl
+
+pub no_value : (major minor : ℕ)
+    → host_allowed major minor [] ≡ cond (eqb major 1 && eqb minor 1) false true
+unfolding host_allowed
+no_value major minor = refl
+
+pub rule_is : (found : Head)
+    → host_rule found ≡ host_allowed found.major found.minor (host_values found.fields)
+unfolding host_rule
+rule_is found = refl

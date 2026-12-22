@@ -7,6 +7,7 @@ load("//bazel:rules.bzl", "rattle_library")
 rattle_logic(
     name = "with_grammar",
     libraries = {"//examples/http/grammar": "RattleHttp"},
+    visibility = ["//examples/http:__subpackages__"],
 )
 
 rattle_library(

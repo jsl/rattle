@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The rule for the `Host` field, as `host_rule` of the grammar states it.
+
+use crate::bytes::{Class, Span, scan};
+use crate::head::Request;
+
+/// Whether what is left of a value from `at` on is nothing, or a colon and digits.
+fn port_part(value: &[u8], at: usize) -> bool
+    requires { at ≤ length value.now }
+    ensures outcome { result ≡ specs.is_port_part (drop at value.now) }
+{
+    if at == value.len() {
+        return true;
+    }
+    if value[at] != b':' {
+        return false;
+    }
+    scan(Class::Digit, value, at + 1) == value.len()
+}
+
+/// Whether the value of a `Host` field is a host, perhaps with a port, or empty.
+fn host_value(value: &[u8]) -> bool
+    ensures outcome { result ≡ specs.is_host_value value.now }
+{
+    let len = value.len();
+    if len == 0 {
+        return true;
+    }
+    if value[0] == b'[' {
+        let end = scan(Class::Address, value, 1);
+        if end == 1 || end == len {
+            return false;
+        }
+        if value[end] != b']' {
+            return false;
+        }
+        port_part(value, end + 1)
+    } else {
+        let end = scan(Class::Name, value, 0);
+        port_part(value, end)
+    }
+}
+
+/// Whether a field's name is `Host`, in any case of letters.
+fn host_name(name: &[u8]) -> bool
+    ensures outcome { result ≡ specs.is_host_name name.now }
+{
+    name.len() == 4
+        && (name[0] == b'h' || name[0] == b'H')
+        && (name[1] == b'o' || name[1] == b'O')
+        && (name[2] == b's' || name[2] == b'S')
+        && (name[3] == b't' || name[3] == b'T')
+}
+
+/// Whether the head keeps the rule for the `Host` field: no more than one, with a value that is a host, and
+/// one at least in HTTP/1.1.
+pub fn host_rule(input: &[u8], request: &Request) -> bool
+    requires { specs.Bounded request.now.fields (length input.now) }
+    ensures outcome { result ≡ specs.host_rule (specs.head_of input.now request.now) }
+{
+    let fields = &request.fields;
+    let count = fields.len();
+    let mut found: Option<Span> = None;
+    let mut i = 0;
+    'fields: while i < count {
+        let field = fields[i];
+        if host_name(&input[field.name.start..field.name.end]) {
+            if found.is_some() {
+                return false;
+            }
+            found = Some(field.value);
+        }
+        i += 1;
+    }
+    match found {
+        Some(value) => host_value(&input[value.start..value.end]),
+        None => !(request.major == 1 && request.minor == 1),
+    }
+}
