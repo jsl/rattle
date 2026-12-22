@@ -3,21 +3,26 @@
 -- What the contracts say. The grammar and its readers are those of `RattleHttp`, the grammar next door.
 
 from Prim.Native.Nat use suc
-from RattleGenerated.Prelude use drop, length, take, ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use drop, length, take, ℕ, ⊤, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
 from RattleHttp.Grammar use
-    Field, Head, IsHead, IsRequestLine, IsTarget, IsToken, crlf, is_blank, joined, is_field_byte, is_tchar, is_vchar
+    Field, Head, IsHead, IsRequestLine, IsTarget, IsToken, crlf, is_blank, is_digit, joined, is_field_byte,
+    is_tchar, is_vchar
+from RattleHttp.Host use host_values, is_address_byte, is_name_byte
+from RattleHttp.Requests use IsRequest, request
 from RattleHttp.Reading use field_line, head, version
 from Rattle.request.types use
     bytes-Class, bytes-Span, head-Parsed, head-Request, line-Field, line-Line, start-RequestLine,
     start-Start, start-Version
 from std.Bool use Bool
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Logic use ◌≢◌
-from std.Option use none, some
+from std.Logic use ◌≢◌, ◌↔◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 pub from RattleHttp.Grammar use All, Field, Head, IsFieldLine, IsHead, IsRequestLine, Stops, crlf, joined
 pub from RattleHttp.Reading use after, field_line, head, left, taken
+pub from RattleHttp.Host use host_rule, is_host_name, is_host_value, is_port_part
+pub from RattleHttp.Requests use IsRequest, request
 pub from std.List use reverse
 
 abbrev pub has : bytes-Class → ℕ → Bool
@@ -25,6 +30,9 @@ has bytes-Class.Token byte = is_tchar byte
 has bytes-Class.Visible byte = is_vchar byte
 has bytes-Class.FieldByte byte = is_field_byte byte
 has bytes-Class.Blank byte = is_blank byte
+has bytes-Class.Name byte = is_name_byte byte
+has bytes-Class.Address byte = is_address_byte byte
+has bytes-Class.Digit byte = is_digit byte
 
 -- the bytes of the input from `start` to `end`
 abbrev pub span : List ℕ → ℕ → ℕ → List ℕ
@@ -160,3 +168,49 @@ HeadOutcome input (head-Parsed.Complete request) =
     × InPlace request (length input)
 HeadOutcome input head-Parsed.Incomplete = MayGoOn input
 HeadOutcome input head-Parsed.Refused = (more : List ℕ) → head (input ++ more) ≡ none
+
+-- ---- the request: the head and the rule for the Host field
+
+-- The names and values of the fields lie within `size` bytes.
+abbrev pub Bounded : List line-Field → ℕ → Type 0
+Bounded [] size = ⊤
+Bounded (field ∷ later) size =
+    field.name.start ≤ field.name.end
+    × field.name.end ≤ size
+    × field.value.start ≤ field.value.end
+    × field.value.end ≤ size
+    × Bounded later size
+
+-- Every span of a head starts no later than it ends, and ends within the bytes that the head takes, which
+-- are no more than the input's.
+abbrev pub InBounds : head-Request → ℕ → Type 0
+InBounds request size =
+    0 < request.length
+    × request.length ≤ size
+    × request.method.start ≤ request.method.end
+    × request.method.end ≤ request.length
+    × request.target.start ≤ request.target.end
+    × request.target.end ≤ request.length
+    × Bounded request.fields request.length
+
+-- the values of the Host fields that are among the fields already passed
+abbrev pub seen : List ℕ → Option bytes-Span → List (List ℕ)
+seen input none = []
+seen input (some value) = [ bytes_of input value ]
+
+abbrev pub Within : Option bytes-Span → ℕ → Type 0
+Within none size = ⊤
+Within (some value) size = value.start ≤ value.end × value.end ≤ size
+
+-- No start of the input is a request.
+abbrev pub NoRequest : List ℕ → Type 0
+NoRequest input =
+    (front rest : List ℕ) (found : Head) → input ≡ front ++ rest → IsRequest front found → ⊥
+
+-- What a result of `parse` says of the input. A refusal holds however the input goes on.
+abbrev pub ParseOutcome : List ℕ → head-Parsed → Type 0
+ParseOutcome input (head-Parsed.Complete found) =
+    (request input ≡ some (head_of input found, drop found.length input))
+    × InPlace found (length input)
+ParseOutcome input head-Parsed.Incomplete = (request input ≡ none) × MayGoOn input
+ParseOutcome input head-Parsed.Refused = (more : List ℕ) → request (input ++ more) ≡ none

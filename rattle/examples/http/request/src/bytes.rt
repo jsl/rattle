@@ -14,6 +14,12 @@ pub enum Class {
     FieldByte,
     /// A space or a tab.
     Blank,
+    /// What a name in a `Host` value consists of.
+    Name,
+    /// What may stand inside the brackets of an IP literal in a `Host` value.
+    Address,
+    /// A decimal digit, as in a port.
+    Digit,
 }
 
 /// A part of the input, half open.
@@ -63,6 +69,23 @@ pub fn in_class(class: Class, byte: u8) -> bool
             (0x21 <= byte && byte <= 0x7e) || 0x80 <= byte || byte == b' ' || byte == b'\t'
         }
         Class::Blank => byte == b' ' || byte == b'\t',
+        Class::Name => {
+            (b'0' <= byte && byte <= b'9')
+                || (b'A' <= byte && byte <= b'Z')
+                || (b'a' <= byte && byte <= b'z')
+                || byte == b'-'
+                || byte == b'.'
+                || byte == b'_'
+                || byte == b'~'
+        }
+        Class::Address => {
+            (b'0' <= byte && byte <= b'9')
+                || (b'A' <= byte && byte <= b'F')
+                || (b'a' <= byte && byte <= b'f')
+                || byte == b':'
+                || byte == b'.'
+        }
+        Class::Digit => b'0' <= byte && byte <= b'9',
     }
 }
 

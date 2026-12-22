@@ -2,8 +2,8 @@
 
 //! Reads the parts of the head of an HTTP/1.1 request, proved against the grammar in `../grammar`.
 //!
-//! It reads the whole head, from the request line to the empty line. It does not apply the grammar's rule
-//! for the Host field. The readers copy no text of the input: the parts of a head are given as offsets into
+//! It reads the whole head, from the request line to the empty line, and `host_rule` checks the grammar's
+//! rule for the Host field. The readers copy no text of the input: the parts of a head are given as offsets into
 //! it, and the version as its two numbers. `read_head` and `read_request_line` read from the start of the
 //! input, `read_field` and `read_version` from a given offset.
 
@@ -12,5 +12,6 @@
 
 pub mod bytes;
 pub mod head;
+pub mod host;
 pub mod line;
 pub mod start;

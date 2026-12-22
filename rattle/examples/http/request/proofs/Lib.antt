@@ -5,6 +5,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Cuts
 pub mod Fields
+pub mod Hosts
 pub mod Shapes
 pub mod Slices
 pub mod Starts
@@ -37,7 +38,14 @@ from Rattle.request.crate.proofs.Starts use
     version_ends_at_dot, version_ends_at_major, version_ends_at_minor
 from Rattle.request.crate.proofs.Wholes use
     parsed_complete, parsed_incomplete, parsed_refused, parsed_sound, parsed_unread
+from Rattle.request.crate.proofs.Hosts use
+    between_is_span, bounded_step, digits, four, literal_end, literal_no_address,
+    literal_no_end, literal_other_end, name_of_four, name_of_other_length, no_more_values,
+    no_value, one_value, port_colon, port_empty, port_no_colon, rule_is, two_values, value_bracket,
+    value_empty, value_name, values_step, first_differs, fourth_differs, name_read, none_seen, one_seen,
+    second_differs, third_differs
 from Rattle.request.specs use
+    Bounded, Within, head_of, host_rule, is_host_name, is_host_value, is_port_part, request, seen,
     All, LineStart, Ordered, Stops, VersionOutcome, after, bytes_of, crlf, field_line, field_of, has,
     head, left, number, span, taken
 from RattleHttp.Grammar use AreFieldLines, IsTarget, IsToken, is_vchar
@@ -45,10 +53,14 @@ from RattleHttp.Reading use version
 from std.List use map
 from Rattle.request.types use bytes-Class, start-RequestLine, start-Start
 from RattleHttp.Runs use all_append, all_of_append
-from RattleHttp.Grammar use is_blank, is_field_byte, is_tchar
+from RattleHttp.Grammar use is_blank, is_digit, is_field_byte, is_tchar
+from RattleHttp.Host use host_allowed, host_values, is_address_byte, is_literal, is_name_byte
 from native.Bool use eqb
 from native.List use drop_of_length-le, get_elem?, length-drop, take-append-drop, take-length
 from std.List use append-nil, append_assoc, reverse
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.request.specs use field_of
+from RattleGenerated.Prelude use cond, not, ◌&&◌
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
@@ -58,7 +70,8 @@ pub ruleset default_tactic = (auto)
 
 pub bytes-in_class-returns {𝓁} : needs.bytes-in_class-returns-goal {𝓁}
 unfolding RattleHttp.Grammar.is_tchar RattleHttp.Grammar.is_blank RattleHttp.Grammar.is_field_byte
-    RattleHttp.Grammar.is_field_vchar
+    RattleHttp.Grammar.is_field_vchar RattleHttp.Host.is_name_byte
+    RattleHttp.Host.is_address_byte
 bytes-in_class-returns known = grind_qf
 
 -- ---- runs
@@ -1343,3 +1356,317 @@ head-head_at-returns-clause-outcome known =
         ordered_wider request.target.end known.lines.fields at (at + 2) known.lines.invariant.3
           omega,
         omega, omega (matched.1)))
+
+-- ---- the port
+
+pub host-port_part-returns-then-at-len-clause-outcome {𝓁}
+    : needs.host-port_part-returns-then-at-len-clause-outcome-goal {𝓁}
+host-port_part-returns-then-at-len-clause-outcome known =
+    let value = known.args.value.now in
+    let past : length value ≤ known.args.at =
+      omega (known.if-at-len.is, known.len.ensures.value) in
+    sym (ap is_port_part (drop_of_length-le value past) ∙ port_empty)
+
+pub host-port_part-returns-then-value-ne58-clause-outcome {𝓁}
+    : needs.host-port_part-returns-then-value-ne58-clause-outcome-goal {𝓁}
+host-port_part-returns-then-value-ne58-clause-outcome known =
+    let value = known.args.value.now in
+    let at = known.args.at in
+    sym (ap is_port_part (drop_next value at known.element-value.is)
+      ∙ port_no_colon known.element-value.value (drop (at + 1) value) known.if-value-ne58.is)
+
+pub host-port_part-returns-clause-outcome {𝓁} : needs.host-port_part-returns-clause-outcome-goal {𝓁}
+host-port_part-returns-clause-outcome known =
+    let value = known.args.value.now in
+    let at = known.args.at in
+    let end = known.scan.result in
+    let after = drop (at + 1) value in
+    let size : length (left is_digit after) ≡ length value - end =
+      ap length known.scan.ensures.rest ∙ length-drop end value in
+    let same : eqb (length value - end) 0 ≡ eqb end (length value) =
+      grind (known.scan.ensures.within.1) in
+    let read : is_port_part (drop at value) ≡ eqb end (length value) =
+      ap is_port_part (drop_next value at known.element-value.is)
+      ∙ port_colon known.element-value.value after known.if-value-ne58.is
+      ∙ digits after ∙ ap (λ n. eqb n 0) size ∙ same in
+    ap (λ n. eqb end n) known.len-2.ensures.value ∙ sym read
+
+-- ---- the value
+
+pub host-host_value-returns-then-len-eq0-clause-outcome {𝓁}
+    : needs.host-host_value-returns-then-len-eq0-clause-outcome-goal {𝓁}
+host-host_value-returns-then-len-eq0-clause-outcome known =
+    let value = known.args.value.now in
+    let past : length value ≤ 0 = omega (known.if-len-eq0.is, known.len-len.ensures.value) in
+    sym (ap is_host_value (drop_of_length-le value past) ∙ value_empty)
+
+pub host-host_value-returns-then-end-len-clause-outcome {𝓁}
+    : needs.host-host_value-returns-then-end-len-clause-outcome-goal {𝓁}
+host-host_value-returns-then-end-len-clause-outcome known =
+    let value = known.args.value.now in
+    let end = known.scan-end.result in
+    let rest = drop 1 value in
+    let whole : is_host_value value ≡ is_literal rest =
+      ap is_host_value (drop_next value 0 known.element-value.is)
+      ∙ value_bracket known.element-value.value rest known.if-value-eq91.is in
+    let none_ : is_literal rest ≡ false =
+      elim known.after-if-end-eq1-then-value-eq91.branch [
+        | inl way ↦
+            literal_no_address rest
+              (known.scan-end.ensures.found
+                ∙ span_empty value 1 end (omega (way.if-end-eq1.is)))
+        | inr way ↦
+            literal_no_end rest
+              (known.scan-end.ensures.rest
+                ∙ drop_of_length-le value
+                    (omega (way.if-end-len.is, known.len-len.ensures.value)))
+      ] in
+    sym (whole ∙ none_)
+
+pub host-host_value-returns-then-value-ne93-clause-outcome {𝓁}
+    : needs.host-host_value-returns-then-value-ne93-clause-outcome-goal {𝓁}
+host-host_value-returns-then-value-ne93-clause-outcome known =
+    let value = known.args.value.now in
+    let end = known.scan-end.result in
+    let rest = drop 1 value in
+    let whole : is_host_value value ≡ is_literal rest =
+      ap is_host_value (drop_next value 0 known.element-value.is)
+      ∙ value_bracket known.element-value.value rest known.if-value-eq91.is in
+    let closing : left is_address_byte rest
+        ≡ known.element-value-2.value ∷ drop (end + 1) value =
+      known.scan-end.ensures.rest ∙ drop_next value end known.element-value-2.is in
+    sym (whole
+      ∙ literal_other_end rest known.element-value-2.value (drop (end + 1) value) closing
+          known.if-value-ne93.is)
+
+pub host-host_value-returns-clause-outcome {𝓁} : needs.host-host_value-returns-clause-outcome-goal {𝓁}
+host-host_value-returns-clause-outcome known =
+    let value = known.args.value.now in
+    let rest = drop 1 value in
+    elim known.if-value-eq91.branch [
+      | inl way ↦
+          let end = way.scan-end.result in
+          let size : length (span value 1 end) ≡ end - 1 =
+            span_length value 1 end way.scan-end.ensures.within.0 way.scan-end.ensures.within.1 in
+          let named : taken is_address_byte rest ≢ [] =
+            λ empty. way.if-end-eq1.is
+              (omega (sym size ∙ ap length (sym way.scan-end.ensures.found ∙ empty),
+                way.scan-end.ensures.within.0)) in
+          let closing : left is_address_byte rest
+              ≡ way.element-value-2.value ∷ drop (end + 1) value =
+            way.scan-end.ensures.rest ∙ drop_next value end way.element-value-2.is in
+          let whole : is_host_value value ≡ is_port_part (drop (end + 1) value) =
+            ap is_host_value (drop_next value 0 known.element-value.is)
+            ∙ value_bracket known.element-value.value rest way.if-value-eq91.is
+            ∙ literal_end rest way.element-value-2.value (drop (end + 1) value) named closing
+                way.if-value-ne93.is in
+          way.value-is ∙ way.port_part.ensures.outcome ∙ sym whole
+      | inr way ↦
+          let end = way.scan-end-else-value-eq91.result in
+          let whole : is_host_value value ≡ is_port_part (drop end value) =
+            ap is_host_value (drop_next value 0 known.element-value.is)
+            ∙ value_name known.element-value.value rest way.if-value-eq91.is
+            ∙ ap (λ text. is_port_part (left is_name_byte text))
+                (sym (drop_next value 0 known.element-value.is))
+            ∙ ap is_port_part way.scan-end-else-value-eq91.ensures.rest in
+          way.value-is ∙ way.port_part-else-value-eq91.ensures.outcome ∙ sym whole
+    ]
+
+-- ---- the name
+
+pub host-host_name-returns-clause-outcome {𝓁} : needs.host-host_name-returns-clause-outcome-goal {𝓁}
+host-host_name-returns-clause-outcome known =
+    let name = known.args.name.now in
+    elim known.after-if-len-eq4.branch [
+      | inl way ↦
+          let size : length name ≡ 4 = sym known.len.ensures.value ∙ way.if-len-eq4.is in
+          way.value-is
+            ∙ sym (name_read name way.element-name.value way.element-name-2.value
+                way.element-name-3.value way.element-name-4.value size way.element-name.is
+                way.element-name-2.is way.element-name-3.is way.element-name-4.is
+                (elim way.after-if-name-eq104.branch [
+                  | inl u ↦ inl u.if-name-eq104.is
+                  | inr u ↦ inr u.if-name-eq72.is
+                ])
+                (elim way.after-if-name-eq111.branch [
+                  | inl u ↦ inl u.if-name-eq111.is
+                  | inr u ↦ inr u.if-name-eq79.is
+                ])
+                (elim way.after-if-name-eq115.branch [
+                  | inl u ↦ inl u.if-name-eq115.is
+                  | inr u ↦ inr u.if-name-eq83.is
+                ])
+                (elim way.after-if-name-eq116.branch [
+                  | inl u ↦ inl u.if-name-eq116.is
+                  | inr u ↦ inr u.if-name-eq84.is
+                ]))
+      | inr way ↦
+          let differs : is_host_name name ≡ false =
+            elim way.not-then-len-eq4.branch [
+              | inl u ↦
+                  name_of_other_length name
+                    (λ size. u.if-len-eq4.is (known.len.ensures.value ∙ size))
+              | inr (inl u) ↦
+                  first_differs name u.element-name.value
+                    (sym known.len.ensures.value ∙ u.if-len-eq4.is) u.element-name.is
+                    u.if-name-eq104.is u.if-name-eq72.is
+              | inr (inr (inl u)) ↦
+                  second_differs name u.element-name-2.value
+                    (sym known.len.ensures.value ∙ u.if-len-eq4.is) u.element-name-2.is
+                    u.if-name-eq111.is u.if-name-eq79.is
+              | inr (inr (inr (inl u))) ↦
+                  third_differs name u.element-name-3.value
+                    (sym known.len.ensures.value ∙ u.if-len-eq4.is) u.element-name-3.is
+                    u.if-name-eq115.is u.if-name-eq83.is
+              | inr (inr (inr (inr u))) ↦
+                  fourth_differs name u.element-name-4.value
+                    (sym known.len.ensures.value ∙ u.if-len-eq4.is) u.element-name-4.is
+                    u.if-name-eq116.is u.if-name-eq84.is
+            ] in
+          way.value-is ∙ sym differs
+    ]
+
+-- ---- the rule, over the fields
+
+pub host-host_rule-index-requires {𝓁} : needs.host-host_rule-index-requires-goal {𝓁}
+host-host_rule-index-requires known =
+    let found : get_elem? known.args.request.now.fields known.fields.i
+        ≡ Some known.element-value.value =
+      let listed : get_elem? known.deref-field.result.now known.fields.i
+          ≡ Some known.element-value.value =
+        known.element-value.is in
+      ap (λ list. get_elem? list known.fields.i) (sym known.deref-field.ensures.value) ∙ listed in
+    let part =
+      bounded_step known.args.request.now.fields (length known.args.input.now) known.fields.i
+        known.element-value.value found known.fields.invariant.1 in
+    (part.0, part.1)
+
+pub host-host_rule-returns-then-is_some-clause-outcome {𝓁}
+    : needs.host-host_rule-returns-then-is_some-clause-outcome-goal {𝓁}
+host-host_rule-returns-then-is_some-clause-outcome known =
+    let input = known.args.input.now in
+    let fields = known.args.request.now.fields in
+    let i = known.fields.i in
+    let field = known.element-value.value in
+    let found : get_elem? fields i ≡ Some field =
+      let listed : get_elem? known.deref-field.result.now i ≡ Some field = known.element-value.is in
+      ap (λ list. get_elem? list i) (sym known.deref-field.ensures.value) ∙ listed in
+    let name : known.index.result.now ≡ bytes_of input field.name =
+      known.index.ensures.value ∙ between_is_span input field.name.start field.name.end in
+    let is_host : is_host_name (bytes_of input field.name) ≡ true =
+      ap is_host_name (sym name) ∙ sym known.host_name.ensures.outcome ∙ known.if-host_name.is in
+    let before = one_seen known.fields.found
+          (sym known.if-is_some.is ∙ known.is_some.ensures.value) in
+    let here : host_values (map (field_of input) (drop i fields))
+        ≡ bytes_of input field.value ∷ host_values (map (field_of input) (drop (i + 1) fields)) =
+      values_step input fields i field found ∙ rw is_host refl in
+    let all : host_values (map (field_of input) fields)
+        ≡ bytes_of input before.0
+          ∷ (bytes_of input field.value
+              ∷ host_values (map (field_of input) (drop (i + 1) fields))) =
+      known.fields.invariant.3
+      ∙ ap (λ o. seen input o ++ host_values (map (field_of input) (drop i fields))) before.1
+      ∙ ap (λ later. bytes_of input before.0 ∷ later) here in
+    let major = known.args.request.now.major in
+    let minor = known.args.request.now.minor in
+    sym (rule_is (head_of input known.args.request.now)
+      ∙ ap (host_allowed major minor) all
+      ∙ two_values major minor (bytes_of input before.0) (bytes_of input field.value)
+          (host_values (map (field_of input) (drop (i + 1) fields))))
+
+pub host-host_rule-fields-preserved {𝓁} : needs.host-host_rule-fields-preserved-goal {𝓁}
+host-host_rule-fields-preserved known =
+    let input = known.args.input.now in
+    let fields = known.args.request.now.fields in
+    let i = known.fields.i in
+    let field = known.element-value.value in
+    let found : get_elem? fields i ≡ Some field =
+      let listed : get_elem? known.deref-field.result.now i ≡ Some field = known.element-value.is in
+      ap (λ list. get_elem? list i) (sym known.deref-field.ensures.value) ∙ listed in
+    let name : known.index.result.now ≡ bytes_of input field.name =
+      known.index.ensures.value ∙ between_is_span input field.name.start field.name.end in
+    let part =
+      bounded_step fields (length input) i field found known.fields.invariant.1 in
+    let inside : i < length fields = at_bound fields i found in
+    let next : known.i.result ≡ i + 1 = known.i.is in
+    let step = values_step input fields i field found in
+    elim known.if-host_name.branch [
+      | inl way ↦
+          let is_host : is_host_name (bytes_of input field.name) ≡ true =
+            ap is_host_name (sym name) ∙ sym known.host_name.ensures.outcome ∙ way.if-host_name.is in
+          let before : known.fields.found ≡ None =
+            none_seen known.fields.found
+              (sym way.if-is_some.is ∙ way.is_some.ensures.value) in
+          let values : host_values (map (field_of input) fields)
+              ≡ bytes_of input field.value
+                ∷ host_values (map (field_of input) (drop (i + 1) fields)) =
+            known.fields.invariant.3
+            ∙ ap (λ o. seen input o ++ host_values (map (field_of input) (drop i fields))) before
+            ∙ step ∙ rw is_host refl in
+          (omega (inside, next),
+            subst (λ k. Bounded (drop k fields) (length input)) (sym next) part.4,
+            subst (λ o. Within o (length input)) (sym way.found-is) (part.2, part.3),
+            values
+            ∙ ap (λ k. bytes_of input field.value ∷ host_values (map (field_of input) (drop k fields)))
+                (sym next)
+            ∙ ap (λ o. seen input o ++ host_values (map (field_of input) (drop known.i.result fields)))
+                (sym way.found-is))
+      | inr way ↦
+          let is_other : is_host_name (bytes_of input field.name) ≡ false =
+            ap is_host_name (sym name) ∙ sym known.host_name.ensures.outcome ∙ way.if-host_name.is in
+          let values : host_values (map (field_of input) (drop i fields))
+              ≡ host_values (map (field_of input) (drop (i + 1) fields)) =
+            step ∙ rw is_other refl in
+          (omega (inside, next),
+            subst (λ k. Bounded (drop k fields) (length input)) (sym next) part.4,
+            subst (λ o. Within o (length input)) (sym way.found-is) known.fields.invariant.2,
+            known.fields.invariant.3
+            ∙ ap (λ text. seen input known.fields.found ++ text)
+                (values ∙ ap (λ k. host_values (map (field_of input) (drop k fields))) (sym next))
+            ∙ ap (λ o. seen input o ++ host_values (map (field_of input) (drop known.i.result fields)))
+                (sym way.found-is))
+    ]
+
+pub host-host_rule-returns-clause-outcome {𝓁} : needs.host-host_rule-returns-clause-outcome-goal {𝓁}
+host-host_rule-returns-clause-outcome known =
+    let input = known.args.input.now in
+    let fields = known.args.request.now.fields in
+    let major = known.args.request.now.major in
+    let minor = known.args.request.now.minor in
+    let past : length fields ≤ known.fields.i =
+      omega (known.fields-test.is, known.len-count.ensures.value) in
+    let values : host_values (map (field_of input) fields) ≡ seen input known.fields.found =
+      known.fields.invariant.3
+      ∙ ap (λ text. seen input known.fields.found ++ text)
+          (no_more_values input fields known.fields.i past)
+      ∙ append-nil (seen input known.fields.found) in
+    let rule : host_rule (head_of input known.args.request.now)
+        ≡ host_allowed major minor (seen input known.fields.found) =
+      rule_is (head_of input known.args.request.now) ∙ ap (host_allowed major minor) values in
+    elim known.match-found.branch [
+      | inl way ↦
+          let value = way.in-Some.field-0 in
+          let part : way.index-in-Some.result.now ≡ bytes_of input value =
+            way.index-in-Some.ensures.value ∙ between_is_span input value.start value.end in
+          way.value-is ∙ way.host_value.ensures.outcome ∙ ap is_host_value part
+            ∙ sym (rule ∙ ap (λ o. host_allowed major minor (seen input o)) way.in-Some.is
+                ∙ one_value major minor (bytes_of input value))
+      | inr way ↦
+          let none_ : host_rule (head_of input known.args.request.now)
+              ≡ cond (eqb major 1 && eqb minor 1) false true =
+            rule ∙ ap (λ o. host_allowed major minor (seen input o)) way.in-None.is
+              ∙ no_value major minor in
+          elim way.after-if-major-eq1.branch [
+            | inl u ↦
+                let both : (eqb major 1 && eqb minor 1) ≡ true =
+                  grind (u.if-major-eq1.is, u.if-minor-eq1.is) in
+                way.value-is ∙ ap not u.value-is ∙ sym (none_ ∙ rw both refl)
+            | inr u ↦
+                let neither : (eqb major 1 && eqb minor 1) ≡ false =
+                  elim u.not-then-major-eq1.branch [
+                    | inl v ↦ grind (v.if-major-eq1.is)
+                    | inr v ↦ grind (v.if-major-eq1.is, v.if-minor-eq1.is)
+                  ] in
+                way.value-is ∙ ap not u.value-is ∙ sym (none_ ∙ rw neither refl)
+          ]
+    ]
