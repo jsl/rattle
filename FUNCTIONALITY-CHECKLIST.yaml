@@ -1355,7 +1355,7 @@ rows:
     rust: "None"
     openrattle: "No"
     issue: 151
-    reason: "rattle/examples/http has the grammar and proofs in AnTT; the parser in Rattle is not written."
+    reason: "rattle/examples/http has request::parse, which reads a request head and is proved against the written grammar. Still missing: the web stack's server does not use it, and it reads no body and no response."
   - id: http-responses
     area: backend
     feature: "Build responses that carry the real length and refuse header injection"

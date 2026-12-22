@@ -34,6 +34,10 @@ pub fn parse(input: &[u8]) -> Parsed
         (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
         → specs.InBounds request (length input.now) × specs.InPlace request (length input.now)
     }
+    ensures offsets {
+        (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
+        → specs.Offsets input.now request
+    }
     ensures sound {
         (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
         → specs.IsRequest (take request.length input.now) (specs.head_of input.now request)

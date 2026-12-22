@@ -7,7 +7,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.request.crate.proofs.Shapes use bad_name, nothing_is_no_line
 from Rattle.request.crate.proofs.Slices use drop_split
 from Rattle.request.crate.proofs.Starts use head_bad_fields, started
-from Rattle.request.specs use InOrder, MayGoOn, Ordered, number, span
+from Rattle.request.specs use FieldAt, FieldsAt, InOrder, MayGoOn, Ordered, number, span
 from Rattle.request.types use line-Field
 from RattleHttp.Grammar use
     AreFieldLines, Field, Head, IsFieldLine, IsHead, IsTarget, IsToken, Stops, colon, cr, crlf,
@@ -21,7 +21,7 @@ from std.Bool use Bool, cond, false, true
 from std.List use List, [], append-nil, append_assoc, append_cancel_right, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- One more line at the end.
 pub lines_snoc : (front : List ℕ) (fields : List Field) (line : List ℕ) (field : Field)
@@ -220,6 +220,16 @@ ordered_snoc low [] field at next size ordered is =
 ordered_snoc low (first ∷ later) field at next size ordered is =
     (ordered.0, ordered.1, ordered.2, ordered.3,
       ordered_snoc (suc first.value.end) later field at next size ordered.4 is)
+
+pub fields_at_snoc : (input : List ℕ) (low : ℕ) (fields : List line-Field) (field : line-Field)
+    (at next : ℕ)
+    → FieldsAt input low fields at
+    → FieldAt input at field next
+    → FieldsAt input low (fields ++ [ field ]) next
+fields_at_snoc input low [] field at next placed is =
+    (next, subst (λ k. FieldAt input k field next) (sym placed) is, refl)
+fields_at_snoc input low (first ∷ later) field at next placed is =
+    (placed.0, placed.1, fields_at_snoc input placed.0 later field at next placed.2 is)
 
 pub ordered_wider : (low : ℕ) (fields : List line-Field) (high higher : ℕ)
     → Ordered low fields high

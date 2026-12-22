@@ -4,15 +4,17 @@
 -- proves of its result, leaves one result only, so none of the three results is empty talk.
 
 from Prim.Native.Nat use ℕ
-from RattleHttp.Grammar use Head, IsHead
+from RattleHttp.Grammar use All, Head, IsHead, is_blank, is_tchar
 from RattleHttp.Heads use head_complete
 from RattleHttp.Reading use head
 from RattleHttp.Requests use IsRequest, computes, request, request_sound
-from Rattle.request.specs use ParseOutcome, head_of
+from Rattle.request.specs use Offsets, ParseOutcome, head_of
 from Rattle.request.types use head-Parsed, head-Request
+from Rattle.request.crate.proofs.Places use one_offsets
 from Rattle.request.crate.proofs.Request use complete
 from native.List use drop, length
-from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Bool use true
 from std.Logic use ◌≢◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -57,6 +59,105 @@ pub reads_one : (result : head-Parsed)
       × (drop found.length (front ++ bytes "body") ≡ bytes "body")
 reads_one result outcome =
     complete (front ++ bytes "body") result outcome front (bytes "body") wanted refl front_is_request
+
+-- ---- where the parts are: results with the right bytes at another place
+
+-- The first "/" of the line is the target. The "/" of `HTTP/`, at 10, is the same byte, and `request` reads
+-- the same head with it, but no result of `parse` has it.
+pub plain : List ℕ
+plain = bytes "GET / HTTP/1.0\r\n\r\n"
+
+pub slash_of_version : head-Request
+slash_of_version = record {
+  method = record { start = 0; end = 3; };
+  target = record { start = 10; end = 11; };
+  major = 1;
+  minor = 0;
+  fields = [];
+  length = 18;
+}
+
+pub slash_of_version_reads_the_same : request plain
+    ≡ some (head_of plain slash_of_version, drop slash_of_version.length plain)
+unfolding plain slash_of_version computes
+slash_of_version_reads_the_same = refl
+
+pub refuses_slash_of_version : ParseOutcome plain (head-Parsed.Complete slash_of_version) → ⊥
+unfolding slash_of_version
+refuses_slash_of_version outcome = absurd (omega (outcome.2.4))
+
+-- An empty value stands at the CR of its line, after its blanks: here at 20, not at 19.
+pub blank_value : List ℕ
+blank_value = bytes "GET / HTTP/1.0\r\nX: \t\r\n\r\n"
+
+pub empty_value_before_tab : head-Request
+empty_value_before_tab = record {
+  method = record { start = 0; end = 3; };
+  target = record { start = 4; end = 5; };
+  major = 1;
+  minor = 0;
+  fields = [
+    record { name = record { start = 16; end = 17; }; value = record { start = 19; end = 19; }; },
+  ];
+  length = 24;
+}
+
+pub empty_value_before_tab_reads_the_same : request blank_value
+    ≡ some (head_of blank_value empty_value_before_tab,
+        drop empty_value_before_tab.length blank_value)
+unfolding blank_value empty_value_before_tab computes
+empty_value_before_tab_reads_the_same = refl
+
+-- the same result with the value at 20 has its places, so no result with it at 19 does
+pub empty_value_at_cr : head-Request
+empty_value_at_cr = record {
+  method = record { start = 0; end = 3; };
+  target = record { start = 4; end = 5; };
+  major = 1;
+  minor = 0;
+  fields = [
+    record { name = record { start = 16; end = 17; }; value = record { start = 20; end = 20; }; },
+  ];
+  length = 24;
+}
+
+x_is_token : is_tchar 88 ≡ true
+unfolding is_tchar
+x_is_token = refl
+
+get_is_token : All is_tchar [ 71, 69, 84 ]
+unfolding is_tchar
+get_is_token = (refl, (refl, (refl, tt)))
+
+space_and_tab_are_blank : All is_blank [ 32, 9 ]
+unfolding is_blank
+space_and_tab_are_blank = (refl, (refl, tt))
+
+pub empty_value_at_cr_has_its_places : Offsets blank_value empty_value_at_cr
+unfolding blank_value empty_value_at_cr
+empty_value_at_cr_has_its_places =
+    (refl, omega, ((λ empty. cc only empty), get_is_token), refl, refl, omega,
+      ((λ empty. cc only empty), (refl, tt)), refl,
+      (22,
+        (22, (20, refl, omega, omega, omega, omega, omega, refl,
+            ((λ empty. cc only empty), (x_is_token, tt)), refl, space_and_tab_are_blank,
+            (tt, tt, tt), tt, refl, (λ same. refl)),
+          refl),
+        refl, refl))
+
+other_start : (a b : List ℕ) → a ≡ [ 19 ] → b ≡ [ 20 ] → a ≢ b
+other_start a b first second is = absurd (grind only (first, second, is))
+
+pub refuses_empty_value_before_tab
+    : ParseOutcome blank_value (head-Parsed.Complete empty_value_before_tab) → ⊥
+unfolding empty_value_before_tab empty_value_at_cr
+refuses_empty_value_before_tab outcome =
+    let same : empty_value_before_tab ≡ empty_value_at_cr =
+      one_offsets blank_value empty_value_before_tab empty_value_at_cr outcome.2
+        empty_value_at_cr_has_its_places in
+    let starts : head-Request → List ℕ = λ found. map (λ field. field.value.start) found.fields in
+    absurd (other_start (starts empty_value_before_tab) (starts empty_value_at_cr) refl refl
+      (ap starts same))
 
 -- ---- Incomplete: an input that ends inside the version
 

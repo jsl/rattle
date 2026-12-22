@@ -142,6 +142,7 @@ pub fn trim(input: &[u8], from: usize, to: usize) -> Span
     ensures within { from ≤ result.start × result.start ≤ result.end × result.end ≤ to }
     ensures before { specs.All (specs.has types.bytes-Class.Blank) (specs.span input.now from result.start) }
     ensures behind { specs.All (specs.has types.bytes-Class.Blank) (specs.span input.now result.end to) }
+    ensures empty { result.start ≡ result.end → result.end ≡ to }
     ensures starts {
         specs.Stops (specs.has types.bytes-Class.Blank) (specs.span input.now result.start result.end)
     }

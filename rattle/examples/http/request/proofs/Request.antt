@@ -6,6 +6,7 @@
 -- `parse` in `src/lib.rt` proves of its result `ParseOutcome input result` (in `specs/Lib.antt`):
 --
 --   Complete found  request input ≡ some (head_of input found, drop found.length input), the spans in order
+--                   and each at its place in the input (Offsets)
 --   Incomplete      request input ≡ none, head input ≡ none, and some continuation of the input is a head
 --   Refused         request (input ++ more) ≡ none for every more
 --
@@ -17,7 +18,7 @@ from RattleHttp.Grammar use Head, IsHead
 from RattleHttp.Reading use head
 from RattleHttp.Requests use IsRequest, one_request, request, request_reads
 from Rattle.request.specs use
-    Bounded, InBounds, InPlace, NoRequest, Ordered, ParseOutcome, head_of
+    Bounded, InBounds, InPlace, NoRequest, Offsets, Ordered, ParseOutcome, head_of
 from Rattle.request.types use head-Parsed, head-Request, line-Field
 from native.List use drop, length, length-append, length-drop, take, take-append-drop
 from std.List use List, [], append-nil, append_cancel_right, ◌++◌, ◌∷◌
@@ -35,6 +36,7 @@ complete_outcome : (input : List ℕ) (result : head-Parsed)
     → result ≡ head-Parsed.Complete found
     → (request input ≡ some (head_of input found, drop found.length input))
       × InPlace found (length input)
+      × Offsets input found
 complete_outcome input result outcome found is = subst (ParseOutcome input) is outcome
 
 -- A refused or unfinished input has no request.
@@ -78,6 +80,15 @@ pub bounds : (input : List ℕ) (result : head-Parsed) → ParseOutcome input re
 bounds input result outcome found is =
     let placed = (complete_outcome input result outcome found is).1 in
     (in_bounds found (length input) placed, placed)
+
+-- ---- where each part is
+
+-- The request line and the field lines, each part at the one place where the input has it (`Offsets`, in
+-- `specs/Lib.antt`). `Places.antt` proves that no other result has the same.
+pub offsets : (input : List ℕ) (result : head-Parsed) → ParseOutcome input result
+    → (found : head-Request) → result ≡ head-Parsed.Complete found
+    → Offsets input found
+offsets input result outcome found is = (complete_outcome input result outcome found is).2
 
 -- ---- 3. the bytes before the offset `length` are a request, and the rest is untouched
 

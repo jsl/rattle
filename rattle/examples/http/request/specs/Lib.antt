@@ -5,8 +5,8 @@
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use drop, length, take, ℕ, ⊤, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
 from RattleHttp.Grammar use
-    Field, Head, IsHead, IsRequestLine, IsTarget, IsToken, crlf, is_blank, is_digit, joined, is_field_byte,
-    is_tchar, is_vchar
+    Field, Head, IsFieldValue, IsHead, IsRequestLine, IsTarget, IsToken, colon, crlf, is_blank, is_digit,
+    is_field_byte, is_tchar, is_vchar, joined, space
 from RattleHttp.Host use host_values, is_address_byte, is_name_byte
 from RattleHttp.Requests use IsRequest, request
 from RattleHttp.Reading use field_line, head, version
@@ -114,6 +114,11 @@ LineRead input line next =
     × line.target.start < line.target.end
     × line.target.end < next
     × next ≤ length input
+    × drop line.method.end input ≡ 32 ∷ drop line.target.start input
+    × line.target.start ≡ line.method.end + 1
+    × drop line.target.end input
+      ≡ 32 ∷ (number line.major line.minor ++ (13 ∷ (10 ∷ drop next input)))
+    × next ≡ line.target.end + 11
 
 -- The text does not start with a request line of the grammar and its CRLF.
 abbrev pub NoLine : List ℕ → Type 0
@@ -162,10 +167,59 @@ InPlace request size =
     × 0 < request.length
     × request.length ≤ size
 
+-- ---- where the parts of a head are
+
+-- The field line that starts at `at` and ends before `next`. The name starts the line and `:` follows it.
+-- Only blanks stand between the `:` and the value, and between the value and the CRLF at `end`. An empty
+-- value is at `end`, after all the blanks of its line.
+abbrev pub FieldAt : List ℕ → ℕ → line-Field → ℕ → Type 0
+FieldAt input at field next =
+    (end : ℕ)
+    × field.name.start ≡ at
+    × field.name.start < field.name.end
+    × field.name.end < field.value.start
+    × field.value.start ≤ field.value.end
+    × field.value.end ≤ end
+    × end < length input
+    × next ≡ end + 2
+    × IsToken (bytes_of input field.name)
+    × drop field.name.end input ≡ colon ∷ drop ((field.name.end + 1)) input
+    × All is_blank (span input ((field.name.end + 1)) field.value.start)
+    × IsFieldValue (bytes_of input field.value)
+    × All is_blank (span input field.value.end end)
+    × drop end input ≡ crlf ++ drop next input
+    × (field.value.start ≡ field.value.end → field.value.end ≡ end)
+
+-- Field lines one after another from `at` up to `end`, each starting where the one before it ended.
+abbrev pub FieldsAt : List ℕ → ℕ → List line-Field → ℕ → Type 0
+FieldsAt input at [] end = at ≡ end
+FieldsAt input at (field ∷ later) end =
+    (next : ℕ) × FieldAt input at field next × FieldsAt input next later end
+
+-- The request line: the method starts the input, one SP, the target, one SP, the version and CRLF. The field
+-- lines follow, then the empty line, and `length` is the place just after it.
+abbrev pub Offsets : List ℕ → head-Request → Type 0
+Offsets input request =
+    request.method.start ≡ 0
+    × request.method.start < request.method.end
+    × IsToken (bytes_of input request.method)
+    × drop request.method.end input ≡ space ∷ drop request.target.start input
+    × request.target.start ≡ request.method.end + 1
+    × request.target.start < request.target.end
+    × IsTarget (bytes_of input request.target)
+    × drop request.target.end input
+      ≡ space
+        ∷ (number request.major request.minor ++ (crlf ++ drop (request.target.end + 11) input))
+    × ((end : ℕ)
+        × FieldsAt input (request.target.end + 11) request.fields end
+        × drop end input ≡ crlf ++ drop request.length input
+        × request.length ≡ end + 2)
+
 abbrev pub HeadOutcome : List ℕ → head-Parsed → Type 0
 HeadOutcome input (head-Parsed.Complete request) =
     (head input ≡ some (head_of input request, drop request.length input))
     × InPlace request (length input)
+    × Offsets input request
 HeadOutcome input head-Parsed.Incomplete = MayGoOn input
 HeadOutcome input head-Parsed.Refused = (more : List ℕ) → head (input ++ more) ≡ none
 
@@ -212,5 +266,6 @@ abbrev pub ParseOutcome : List ℕ → head-Parsed → Type 0
 ParseOutcome input (head-Parsed.Complete found) =
     (request input ≡ some (head_of input found, drop found.length input))
     × InPlace found (length input)
+    × Offsets input found
 ParseOutcome input head-Parsed.Incomplete = (request input ≡ none) × MayGoOn input
 ParseOutcome input head-Parsed.Refused = (more : List ℕ) → request (input ++ more) ≡ none

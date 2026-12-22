@@ -25,13 +25,17 @@ pub enum Line {
 /// Reads the field line at `start`, with its CRLF. An offset past the end of the input gives `Incomplete`.
 ///
 /// The clauses are about `field_line` of the grammar on the input from `start` on. `sound` and `complete` say
-/// the same in the grammar's own words.
+/// the same in the grammar's own words, and `placed` says where the parts of the line are.
 pub fn read_field(input: &[u8], start: usize) -> Line
     ensures read {
         (field : types.line-Field) (next : ℕ) → result ≡ types.line-Line.Read field next
         → (specs.field_line (drop start input.now)
               ≡ Some (specs.field_of input.now field, drop next input.now))
           × specs.InOrder start field next (length input.now)
+    }
+    ensures placed {
+        (field : types.line-Field) (next : ℕ) → result ≡ types.line-Line.Read field next
+        → specs.FieldAt input.now start field next
     }
     ensures unread {
         (result ≡ types.line-Line.Incomplete) ⊎ (result ≡ types.line-Line.Refused)
@@ -67,6 +71,10 @@ pub fn read_field(input: &[u8], start: usize) -> Line
 /// `read_field`, with all that it says in one clause.
 fn field_at(input: &[u8], start: usize) -> Line
     ensures outcome { specs.Outcome input.now start result }
+    ensures placed {
+        (field : types.line-Field) (next : ℕ) → result ≡ types.line-Line.Read field next
+        → specs.FieldAt input.now start field next
+    }
 {
     let len = input.len();
     if start > len {

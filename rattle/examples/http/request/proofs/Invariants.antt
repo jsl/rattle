@@ -3,11 +3,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use List, drop, length, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use List, drop, length, take, ℕ, Some, false, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from Rattle.request.crate.given use
     bytes-literal-given, bytes-scan-given, bytes-trim-given, head-head_at-given,
     host-host_rule-given
-from Rattle.request.specs use All, Bounded, Ordered, Within, field_of, has, left, seen, span
+from Rattle.request.specs use All, Bounded, FieldsAt, Ordered, Within, field_of, has, left, seen, span
+from native.List use get_elem?
 from RattleHttp.Grammar use AreFieldLines
 from RattleHttp.Host use host_values
 from std.List use map
@@ -35,7 +36,10 @@ bytes-trim = record {
       × All (has bytes-Class.Blank) (span now.input.now now.from now.start);
   front-measure = λ now. now.to - now.start;
   back = λ now. now.start ≤ now.end × now.end ≤ now.to
-      × All (has bytes-Class.Blank) (span now.input.now now.end now.to);
+      × All (has bytes-Class.Blank) (span now.input.now now.end now.to)
+      × (now.start < now.to
+          → (x : ℕ) × get_elem? now.input.now now.start ≡ Some x
+            × has bytes-Class.Blank x ≡ false × now.start < now.end);
   back-measure = λ now. now.end - now.start;
 }
 
@@ -44,7 +48,8 @@ head-head_at = record {
   lines = λ now. now.fields_start ≤ now.at × now.at ≤ length now.input.now
       × AreFieldLines (span now.input.now now.fields_start now.at)
           (map (field_of now.input.now) now.fields)
-      × Ordered now.line.target.end now.fields now.at;
+      × Ordered now.line.target.end now.fields now.at
+      × FieldsAt now.input.now now.fields_start now.fields now.at;
   lines-measure = λ now. length now.input - now.at;
 }
 

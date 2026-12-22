@@ -72,6 +72,14 @@ expect 2 'status incomplete
 end
 '
 
+# A closed standard input reads as an empty one.
+status=0
+"$read_request" <&- > output 2> errors || status=$?
+[ "$status" = 2 ]
+printf 'status incomplete\nend\n' > expected
+cmp expected output
+[ ! -s errors ]
+
 # Large: many fields, a long value and a long suffix, which are longer than what is gathered before a write.
 {
     printf 'GET / HTTP/1.1\r\nHost: a\r\nL: '

@@ -1,0 +1,311 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `Offsets` leaves no offset open: two results that have it for the same input are the same. Each place is
+-- where a run of one class of bytes ends, so it is found from the input alone.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleHttp.Grammar use
+    All, Stops, colon, cr, crlf, is_blank, is_field_byte, is_field_vchar, is_tchar, is_vchar, space
+from RattleHttp.Runs use all_append, all_of_append
+from Rattle.request.crate.proofs.Slices use drop_split, span_split
+from Rattle.request.specs use FieldAt, FieldsAt, Offsets, bytes_of, number, span
+from Rattle.request.types use head-Request, line-Field
+from native.List use drop, length, length-drop, take
+from std.Bool use Bool, false, true
+from std.List use List, [], reverse, reverse-append, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- one byte
+
+colon_is_no_token : is_tchar 58 ≡ false
+unfolding is_tchar
+colon_is_no_token = refl
+
+space_is_no_token : is_tchar 32 ≡ false
+unfolding is_tchar
+space_is_no_token = refl
+
+cr_starts_no_token : is_tchar 13 ≡ false
+unfolding is_tchar
+cr_starts_no_token = refl
+
+cr_is_no_field_byte : is_field_byte 13 ≡ false
+unfolding is_field_byte is_field_vchar is_blank
+cr_is_no_field_byte = refl
+
+cr_is_no_blank : is_blank 13 ≡ false
+unfolding is_blank
+cr_is_no_blank = refl
+
+blank_is_field_byte : (x : ℕ) → is_blank x ≡ true → is_field_byte x ≡ true
+unfolding is_field_byte
+blank_is_field_byte x is = grind only (is)
+
+blanks_are_field_bytes : (text : List ℕ) → All is_blank text → All is_field_byte text
+blanks_are_field_bytes [] is = tt
+blanks_are_field_bytes (x ∷ text) is =
+    (blank_is_field_byte x is.0, blanks_are_field_bytes text is.1)
+
+-- where something is left, the offset lies in the input
+inside : (input : List ℕ) (a x : ℕ) (rest : List ℕ) → drop a input ≡ x ∷ rest → a < length input
+inside input a x rest is =
+    let size : length input - a ≡ suc (length rest) =
+      sym (length-drop a input) ∙ ap length is in
+    omega (size)
+
+-- ---- runs
+
+-- A run of p from `from` can't go past a byte that is none of p.
+no_further : (p : ℕ → Bool) (input : List ℕ) (from a b x : ℕ) (rest : List ℕ)
+    → from ≤ a
+    → a < b
+    → b ≤ length input
+    → drop a input ≡ x ∷ rest
+    → p x ≡ false
+    → All p (span input from b)
+    → ⊥
+no_further p input from a b x rest first later within there none_ run =
+    let split : span input from b ≡ span input from a ++ span input a b =
+      span_split input from a b first omega within in
+    let tail : All p (span input a b) =
+      (all_of_append p (span input from a) (span input a b) (subst (All p) split run)).1 in
+    let more : b - a ≡ suc (b - a - 1) = omega in
+    let starts : span input a b ≡ x ∷ take (b - a - 1) rest =
+      ap (λ n. take n (drop a input)) more ∙ ap (λ text. take (suc (b - a - 1)) text) there in
+    absurd (grind only (none_, (subst (All p) starts tail).0))
+
+-- Two runs of p from the same place, each ending at a byte that is none of p, end at the same place.
+one_end : (p : ℕ → Bool) (input : List ℕ) (from a b x y : ℕ) (one other : List ℕ)
+    → from ≤ a
+    → from ≤ b
+    → All p (span input from a)
+    → All p (span input from b)
+    → drop a input ≡ x ∷ one
+    → p x ≡ false
+    → drop b input ≡ y ∷ other
+    → p y ≡ false
+    → a ≡ b
+one_end p input from a b x y one other first second run run2 there none_ there2 none2 =
+    let cases : (a < b) ⊎ (a ≡ b) ⊎ (b < a) = omega in
+    elim cases [
+      | inl less ↦
+          absurd (no_further p input from a b x one first less
+            (omega (inside input b y other there2)) there none_ run2)
+      | inr (inl same) ↦ same
+      | inr (inr more) ↦
+          absurd (no_further p input from b a y other second more
+            (omega (inside input a x one there)) there2 none2 run)
+    ]
+
+-- ---- one field line
+
+-- the first byte of a value that is not empty
+first_byte : (input : List ℕ) (s e : ℕ)
+    → s < length input
+    → s < e
+    → Stops is_blank (span input s e)
+    → (x : ℕ) × (rest : List ℕ) × (drop s input ≡ x ∷ rest) × is_blank x ≡ false
+first_byte input s e within some_ starts = go (drop s input) refl
+  where
+    go : (text : List ℕ) → drop s input ≡ text
+        → (x : ℕ) × (rest : List ℕ) × (drop s input ≡ x ∷ rest) × is_blank x ≡ false
+    go [] is = absurd (omega (sym (length-drop s input) ∙ ap length is, within))
+    go (x ∷ rest) is =
+        let more : e - s ≡ suc (e - s - 1) = omega (some_) in
+        let shape : span input s e ≡ x ∷ take (e - s - 1) rest =
+          ap (λ n. take n (drop s input)) more
+            ∙ ap (λ text. take (suc (e - s - 1)) text) is in
+        (x, rest, is, subst (Stops is_blank) shape starts)
+
+-- The byte where the value starts is no blank: it is the value's first, or the CR where the value is empty.
+value_starts : (input : List ℕ) (at : ℕ) (field : line-Field) (next : ℕ)
+    → (placed : FieldAt input at field next)
+    → (x : ℕ) × (rest : List ℕ) × (drop field.value.start input ≡ x ∷ rest) × is_blank x ≡ false
+value_starts input at field next placed =
+    let s = field.value.start in
+    let e = field.value.end in
+    let cases : (s < e) ⊎ (s ≡ e) = omega (placed.4) in
+    elim cases [
+      | inr empty ↦
+          let ends : e ≡ placed.0 = placed.14 empty in
+          let there : drop s input ≡ 13 ∷ (10 ∷ drop next input) =
+            ap (λ k. drop k input) (empty ∙ ends) ∙ placed.13 in
+          (13, 10 ∷ drop next input, there, cr_is_no_blank)
+      | inl some_ ↦
+          first_byte input s e (omega (some_, placed.5, placed.6)) some_ placed.11.1
+    ]
+
+-- A value doesn't end later than a value of the same line that has only blanks after it.
+no_later_end : (input : List ℕ) (s e1 e2 end : ℕ)
+    → s ≤ e1
+    → e1 < e2
+    → e2 ≤ end
+    → end < length input
+    → All is_blank (span input e1 end)
+    → Stops is_blank (reverse (span input s e2))
+    → ⊥
+no_later_end input s e1 e2 end first later within inside_ behind ends =
+    go (drop (e2 - 1) input) refl
+  where
+    go : (text : List ℕ) → drop (e2 - 1) input ≡ text → ⊥
+    go [] is =
+        absurd (omega (sym (length-drop (e2 - 1) input) ∙ ap length is, later, within, inside_))
+    go (y ∷ more) is =
+        let single : e2 - (e2 - 1) ≡ 1 = omega (later) in
+        let one : span input (e2 - 1) e2 ≡ [ y ] =
+          ap (λ n. take n (drop (e2 - 1) input)) single ∙ ap (λ text. take 1 text) is in
+        let split : span input s e2 ≡ span input s (e2 - 1) ++ [ y ] =
+          span_split input s (e2 - 1) e2 omega omega omega
+          ∙ ap (λ tail. span input s (e2 - 1) ++ tail) one in
+        let order : reverse (span input s e2) ≡ y ∷ reverse (span input s (e2 - 1)) =
+          ap reverse split ∙ reverse-append (span input s (e2 - 1)) [ y ] in
+        let none_ : is_blank y ≡ false = subst (Stops is_blank) order ends in
+        let rest : span input (e2 - 1) end ≡ [ y ] ++ span input e2 end =
+          span_split input (e2 - 1) e2 end omega within omega
+          ∙ ap (λ front. front ++ span input e2 end) one in
+        let after_ : span input e1 end ≡ span input e1 (e2 - 1) ++ span input (e2 - 1) end =
+          span_split input e1 (e2 - 1) end omega omega omega in
+        let tail : All is_blank (span input (e2 - 1) end) =
+          (all_of_append is_blank (span input e1 (e2 - 1)) (span input (e2 - 1) end)
+            (subst (All is_blank) after_ behind)).1 in
+        absurd (grind only (none_, (subst (All is_blank) rest tail).0))
+
+-- all that stands after the `:` is of the bytes that a value's line may hold
+line_bytes : (input : List ℕ) (at : ℕ) (field : line-Field) (next : ℕ)
+    → (placed : FieldAt input at field next)
+    → All is_field_byte (span input (field.name.end + 1) placed.0)
+line_bytes input at field next placed =
+    let a = field.name.end + 1 in
+    let s = field.value.start in
+    let e = field.value.end in
+    let end = placed.0 in
+    let split : span input a end ≡ span input a s ++ (span input s e ++ span input e end) =
+      span_split input a s end omega omega omega
+      ∙ ap (λ tail. span input a s ++ tail) (span_split input s e end placed.4 placed.5 omega) in
+    subst (All is_field_byte) (sym split)
+      (all_append is_field_byte (span input a s) (span input s e ++ span input e end)
+        (blanks_are_field_bytes (span input a s) placed.10)
+        (all_append is_field_byte (span input s e) (span input e end) placed.11.0
+          (blanks_are_field_bytes (span input e end) placed.12)))
+
+pub one_field : (input : List ℕ) (at : ℕ) (one : line-Field) (next : ℕ) (other : line-Field)
+    (next2 : ℕ)
+    → FieldAt input at one next
+    → FieldAt input at other next2
+    → (one ≡ other) × (next ≡ next2)
+one_field input at one next other next2 a b =
+    let name : one.name.end ≡ other.name.end =
+      one_end is_tchar input at one.name.end other.name.end 58 58
+        (drop (one.name.end + 1) input) (drop (other.name.end + 1) input)
+        (omega (a.1, a.2)) (omega (b.1, b.2))
+        (subst (λ k. All is_tchar (span input k one.name.end)) a.1 a.8.1)
+        (subst (λ k. All is_tchar (span input k other.name.end)) b.1 b.8.1)
+        a.9 colon_is_no_token b.9 colon_is_no_token in
+    let from_ = one.name.end + 1 in
+    let same_from : other.name.end + 1 ≡ from_ = ap (λ k. k + 1) (sym name) in
+    let line : a.0 ≡ b.0 =
+      one_end is_field_byte input from_ a.0 b.0 13 13 (10 ∷ drop next input)
+        (10 ∷ drop next2 input)
+        (omega (a.3, a.4, a.5)) (omega (b.3, b.4, b.5, name))
+        (line_bytes input at one next a)
+        (subst (λ k. All is_field_byte (span input k b.0)) same_from
+          (line_bytes input at other next2 b))
+        a.13 cr_is_no_field_byte b.13 cr_is_no_field_byte in
+    let first = value_starts input at one next a in
+    let second = value_starts input at other next2 b in
+    let start : one.value.start ≡ other.value.start =
+      one_end is_blank input from_ one.value.start other.value.start first.0 second.0 first.1
+        second.1
+        (omega (a.3)) (omega (b.3, name))
+        a.10
+        (subst (λ k. All is_blank (span input k other.value.start)) same_from b.10)
+        first.2 first.3 second.2 second.3 in
+    let s = one.value.start in
+    let cases : (one.value.end < other.value.end) ⊎ (one.value.end ≡ other.value.end)
+        ⊎ (other.value.end < one.value.end) = omega in
+    let end : one.value.end ≡ other.value.end =
+      elim cases [
+        | inl less ↦
+            absurd (no_later_end input s one.value.end other.value.end a.0 a.4 less
+              (omega (b.5, line)) a.6 a.12
+              (subst (λ k. Stops is_blank (reverse (span input k other.value.end))) (sym start)
+                b.11.2))
+        | inr (inl same) ↦ same
+        | inr (inr more) ↦
+            absurd (no_later_end input s other.value.end one.value.end a.0
+              (omega (b.4, start)) more a.5 a.6
+              (subst (λ k. All is_blank (span input other.value.end k)) (sym line) b.12) a.11.2)
+      ] in
+    (cc only (a.1, b.1, name, start, end), omega (a.7, b.7, line))
+
+-- ---- the field lines and the empty line
+
+-- no field line starts at a CR
+no_field_at_cr : (input : List ℕ) (at : ℕ) (rest : List ℕ) (field : line-Field) (next : ℕ)
+    → drop at input ≡ 13 ∷ rest
+    → FieldAt input at field next
+    → ⊥
+no_field_at_cr input at rest field next there placed =
+    no_further is_tchar input at at field.name.end 13 rest omega (omega (placed.1, placed.2))
+      (omega (placed.3, placed.4, placed.5, placed.6)) there cr_starts_no_token
+      (subst (λ k. All is_tchar (span input k field.name.end)) placed.1 placed.8.1)
+
+pub one_fields : (input : List ℕ) (at : ℕ) (one other : List line-Field) (end end2 : ℕ)
+    (rest rest2 : List ℕ)
+    → FieldsAt input at one end
+    → drop end input ≡ 13 ∷ rest
+    → FieldsAt input at other end2
+    → drop end2 input ≡ 13 ∷ rest2
+    → (one ≡ other) × (end ≡ end2)
+one_fields input at [] [] end end2 rest rest2 a there b there2 = (refl, sym a ∙ b)
+one_fields input at [] (field ∷ later) end end2 rest rest2 a there b there2 =
+    absurd (no_field_at_cr input at rest field b.0
+      (ap (λ k. drop k input) a ∙ there) b.1)
+one_fields input at (field ∷ later) [] end end2 rest rest2 a there b there2 =
+    absurd (no_field_at_cr input at rest2 field a.0
+      (ap (λ k. drop k input) b ∙ there2) a.1)
+one_fields input at (field ∷ later) (other ∷ others) end end2 rest rest2 a there b there2 =
+    let first = one_field input at field a.0 other b.0 a.1 b.1 in
+    let further = one_fields input a.0 later others end end2 rest rest2 a.2 there
+          (subst (λ k. FieldsAt input k others end2) (sym first.1) b.2) there2 in
+    (cc only (first.0, further.0), further.1)
+
+-- ---- the whole head
+
+pub one_offsets : (input : List ℕ) (one other : head-Request)
+    → Offsets input one
+    → Offsets input other
+    → one ≡ other
+one_offsets input one other a b =
+    let method : one.method.end ≡ other.method.end =
+      one_end is_tchar input 0 one.method.end other.method.end 32 32
+        (drop one.target.start input) (drop other.target.start input) omega omega
+        (subst (λ k. All is_tchar (span input k one.method.end)) a.0 a.2.1)
+        (subst (λ k. All is_tchar (span input k other.method.end)) b.0 b.2.1)
+        a.3 space_is_no_token b.3 space_is_no_token in
+    let target_start : one.target.start ≡ other.target.start = omega (a.4, b.4, method) in
+    let target : one.target.end ≡ other.target.end =
+      one_end is_vchar input one.target.start one.target.end other.target.end 32 32
+        (number one.major one.minor ++ (crlf ++ drop (one.target.end + 11) input))
+        (number other.major other.minor ++ (crlf ++ drop (other.target.end + 11) input))
+        (omega (a.5)) (omega (b.5, target_start))
+        a.6.1
+        (subst (λ k. All is_vchar (span input k other.target.end)) (sym target_start) b.6.1)
+        a.7 refl b.7 refl in
+    let versions : space ∷ (number one.major one.minor ++ (crlf ++ drop (one.target.end + 11) input))
+        ≡ space
+          ∷ (number other.major other.minor ++ (crlf ++ drop (other.target.end + 11) input)) =
+      sym a.7 ∙ ap (λ k. drop k input) target ∙ b.7 in
+    let major_ : 48 + one.major ≡ 48 + other.major = cc only versions in
+    let minor_ : 48 + one.minor ≡ 48 + other.minor = cc only versions in
+    let major : one.major ≡ other.major = omega (major_) in
+    let minor : one.minor ≡ other.minor = omega (minor_) in
+    let fields_start : one.target.end + 11 ≡ other.target.end + 11 = ap (λ k. k + 11) target in
+    let found =
+      one_fields input (one.target.end + 11) one.fields other.fields a.8.0 b.8.0
+        (10 ∷ drop one.length input) (10 ∷ drop other.length input) a.8.1 a.8.2
+        (subst (λ k. FieldsAt input k other.fields b.8.0) (sym fields_start) b.8.1) b.8.2 in
+    let length_ : one.length ≡ other.length = omega (a.8.3, b.8.3, found.1) in
+    cc only (a.0, b.0, method, target_start, target, major, minor, found.0, length_)
