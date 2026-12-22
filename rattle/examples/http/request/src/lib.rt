@@ -24,6 +24,7 @@ use crate::head::read_head;
 
 /// Reads the request head at the start of the input.
 pub fn parse(input: &[u8]) -> Parsed
+    ensures outcome { specs.ParseOutcome input.now result }
     ensures gives_request {
         (request : types.head-Request) → result ≡ types.head-Parsed.Complete request
         → specs.request input.now
