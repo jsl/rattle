@@ -33,18 +33,6 @@ unread_is_none input start result outcome (inl is) = (subst (Outcome input start
 unread_is_none input start result outcome (inr is) =
     rw append-nil at (subst (Outcome input start) is outcome [])
 
-pub refused_for_good : (input : List ℕ) (start : ℕ) (result : line-Line)
-    → Outcome input start result
-    → result ≡ line-Line.Refused
-    → (more : List ℕ) → field_line (drop start (input ++ more)) ≡ none
-refused_for_good input start result outcome is = subst (Outcome input start) is outcome
-
-pub incomplete_may_go_on : (input : List ℕ) (start : ℕ) (result : line-Line)
-    → Outcome input start result
-    → result ≡ line-Line.Incomplete
-    → (more : List ℕ) × field_line (drop start (input ++ more)) ≢ none
-incomplete_may_go_on input start result outcome is = (subst (Outcome input start) is outcome).1
-
 pub read_is_sound : (input : List ℕ) (start : ℕ) (result : line-Line)
     → Outcome input start result
     → (field : line-Field) (next : ℕ)

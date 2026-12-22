@@ -3,8 +3,9 @@
 //! Reads the parts of the head of an HTTP/1.1 request, proved against the grammar in `../grammar`.
 //!
 //! It reads the whole head, from the request line to the empty line. It does not apply the grammar's rule
-//! for the Host field. Every reader takes the whole input and an offset into it, gives offsets
-//! back, and copies nothing.
+//! for the Host field. The readers copy no text of the input: the parts of a head are given as offsets into
+//! it, and the version as its two numbers. `read_head` and `read_request_line` read from the start of the
+//! input, `read_field` and `read_version` from a given offset.
 
 #![targets("x86_64-linux")]
 #![total]

@@ -5,7 +5,7 @@
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use drop, length, take, ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
 from RattleHttp.Grammar use
-    Field, Head, IsHead, IsTarget, IsToken, is_blank, is_field_byte, is_tchar, is_vchar
+    Field, Head, IsHead, IsRequestLine, IsTarget, IsToken, crlf, is_blank, joined, is_field_byte, is_tchar, is_vchar
 from RattleHttp.Reading use field_line, head, version
 from Rattle.request.types use
     bytes-Class, bytes-Span, head-Parsed, head-Request, line-Field, line-Line, start-RequestLine,
@@ -16,7 +16,7 @@ from std.Logic use ◌≢◌
 from std.Option use none, some
 from std.Path use ◌≡◌
 
-pub from RattleHttp.Grammar use All, Field, Head, IsFieldLine, IsHead, Stops, crlf, joined
+pub from RattleHttp.Grammar use All, Field, Head, IsFieldLine, IsHead, IsRequestLine, Stops, crlf, joined
 pub from RattleHttp.Reading use after, field_line, head, left, taken
 pub from std.List use reverse
 
@@ -107,10 +107,18 @@ LineRead input line next =
     × line.target.end < next
     × next ≤ length input
 
+-- The text does not start with a request line of the grammar and its CRLF.
+abbrev pub NoLine : List ℕ → Type 0
+NoLine text =
+    (line rest : List ℕ) (wanted : Head)
+      → IsRequestLine line wanted → text ≢ joined [ line, crlf, rest ]
+
+-- What a result of `read_request_line` says of the input. A refusal holds however the input goes on.
 abbrev pub LineStart : List ℕ → start-Start → Type 0
 LineStart input (start-Start.Read line next) = LineRead input line next
-LineStart input start-Start.Incomplete = MayGoOn input
-LineStart input start-Start.Refused = (more : List ℕ) → head (input ++ more) ≡ none
+LineStart input start-Start.Incomplete = MayGoOn input × NoLine input
+LineStart input start-Start.Refused =
+    (more : List ℕ) → (head (input ++ more) ≡ none) × NoLine (input ++ more)
 
 -- ---- the head
 

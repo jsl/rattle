@@ -1,6 +1,6 @@
 # Reading HTTP/1.1 requests
 
-This example is to become a parser for the head of an HTTP/1.1 request, proved against a written grammar. So far it has the grammar, a function in AnTT that reads a head, and the proofs that the two agree. The parser in Rattle comes next ([#151](https://github.com/openrattleorg/rattle/issues/151)).
+This example is to become a parser for the head of an HTTP/1.1 request, proved against a written grammar. So far it has the grammar, a function in AnTT that reads a head, the proofs that the two agree, and in [`request`](request/src/lib.rt) a reader in Rattle of a whole head, proved against that function. The rule for the `Host` field is not yet applied by the Rattle reader ([#151](https://github.com/openrattleorg/rattle/issues/151)).
 
 ## Why
 

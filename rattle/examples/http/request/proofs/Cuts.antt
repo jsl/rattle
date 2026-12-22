@@ -1,0 +1,190 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What stands before the field lines: `cut` takes a request line and its CRLF off a text, with the readers of
+-- the grammar in the order in which `head` uses them. So a text that `cut` gives nothing for starts with no
+-- request line, and two ways to see a request line at the start of a text give the same parts.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.request.specs use LineRead, NoLine, bytes_of, number
+from Rattle.request.types use start-RequestLine
+from Rattle.request.crate.proofs.Starts use started
+from RattleHttp.Grammar use
+    All, Head, IsRequestLine, IsTarget, IsToken, Stops, crlf, is_tchar, is_vchar, joined
+from RattleHttp.Reading use after, and_then, digit, left, run, taken, version
+from RattleHttp.Runs use after_complete, digit_complete, run_complete
+from native.List use drop, length
+from std.Bool use false
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+unfoldable pub cut : List ℕ → Option (Head × List ℕ)
+cut text = and_then (run is_tchar text) λ method. and_then (after [ 32 ] method.1) λ a.
+    and_then (run is_vchar a) λ target. and_then (after [ 32 ] target.1) λ b.
+      and_then (version b) λ v. and_then (after crlf v.1) λ c.
+        some
+          (record {
+            method = method.0;
+            target = target.0;
+            major = v.0.0;
+            minor = v.0.1;
+            fields = [];
+          }, c)
+
+some_is_not_none : {A : Type 0} (x : A) → some x ≢ none
+some_is_not_none x is = cc only is
+
+space_is_no_token : is_tchar 32 ≡ false
+unfolding is_tchar
+space_is_no_token = refl
+
+pub cut_complete : (name target : List ℕ) (major minor : ℕ) (rest : List ℕ)
+    → IsToken name
+    → IsTarget target
+    → major < 10
+    → minor < 10
+    → cut (started name target major minor rest)
+      ≡ some
+        (record { method = name; target = target; major = major; minor = minor; fields = [] }, rest)
+unfolding cut and_then version
+cut_complete name target major minor rest named aimed first second =
+    let after_minor = 13 ∷ (10 ∷ rest) in
+    let after_major = 46 ∷ ((48 + minor) ∷ after_minor) in
+    let after_target = 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ ((48 + major) ∷ after_major))))) in
+    rw (run_complete is_tchar name (32 ∷ (target ++ (32 ∷ after_target))) named.0 named.1
+          space_is_no_token,
+        after_complete [ 32 ] (target ++ (32 ∷ after_target)),
+        run_complete is_vchar target (32 ∷ after_target) aimed.0 aimed.1 refl,
+        after_complete [ 32 ] after_target,
+        after_complete [ 72, 84, 84, 80, 47 ] ((48 + major) ∷ after_major),
+        digit_complete major after_major first,
+        after_complete [ 46 ] ((48 + minor) ∷ after_minor),
+        digit_complete minor after_minor second,
+        after_complete crlf rest)
+      refl
+
+pub line_cuts : (text line rest : List ℕ) (wanted : Head)
+    → IsRequestLine line wanted
+    → text ≡ joined [ line, crlf, rest ]
+    → cut text
+      ≡ some
+        (record {
+          method = wanted.method;
+          target = wanted.target;
+          major = wanted.major;
+          minor = wanted.minor;
+          fields = [];
+        }, rest)
+line_cuts text line rest wanted shaped is =
+    let version_ = shaped.0 in
+    let parts : line ≡ joined [ wanted.method, [ 32 ], wanted.target, [ 32 ], version_ ] =
+      shaped.1 in
+    let numbered = shaped.4 in
+    let whole : text
+        ≡ joined [ wanted.method, [ 32 ], wanted.target, [ 32 ], version_ ] ++ (crlf ++ rest) =
+      is ∙ ap (λ front. front ++ (crlf ++ rest)) parts in
+    let flat : joined [ wanted.method, [ 32 ], wanted.target, [ 32 ], version_ ] ++ (crlf ++ rest)
+        ≡ wanted.method ++ (32 ∷ (wanted.target ++ (32 ∷ (version_ ++ (13 ∷ (10 ∷ rest)))))) =
+      simp append_assoc refl in
+    let spelled : text ≡ started wanted.method wanted.target wanted.major wanted.minor rest =
+      whole ∙ flat
+      ∙ ap (λ digits. wanted.method
+            ++ (32 ∷ (wanted.target ++ (32 ∷ (digits ++ (13 ∷ (10 ∷ rest)))))))
+          numbered.0 in
+    ap cut spelled
+      ∙ cut_complete wanted.method wanted.target wanted.major wanted.minor rest shaped.2 shaped.3
+          numbered.1 numbered.2
+
+pub no_cut : (text : List ℕ) → cut text ≡ none → NoLine text
+no_cut text nothing line rest wanted shaped is =
+    absurd (some_is_not_none _ (sym (line_cuts text line rest wanted shaped is) ∙ nothing))
+
+-- A request line that was read is the only one there is at the start of the input.
+pub line_is_the_one : (input : List ℕ) (found : start-RequestLine) (next : ℕ)
+    → LineRead input found next
+    → (line rest : List ℕ) (wanted : Head)
+    → input ≡ joined [ line, crlf, rest ]
+    → IsRequestLine line wanted
+    → (bytes_of input found.method ≡ wanted.method)
+      × (bytes_of input found.target ≡ wanted.target)
+      × (found.major ≡ wanted.major)
+      × (found.minor ≡ wanted.minor)
+      × (drop next input ≡ rest)
+line_is_the_one input found next read line rest wanted is shaped =
+    let seen =
+      ap cut read.0
+      ∙ cut_complete (bytes_of input found.method) (bytes_of input found.target) found.major
+          found.minor (drop next input) read.1 read.2 read.3 read.4 in
+    let both = sym seen ∙ line_cuts input line rest wanted shaped is in
+    (cc only both, cc only both, cc only both, cc only both, cc only both)
+
+-- ---- texts that start with no request line
+
+pub cut_bad_method : (name tail : List ℕ)
+    → All is_tchar name
+    → Stops is_tchar tail
+    → (name ≡ []) ⊎ (after [ 32 ] tail ≡ none)
+    → cut (name ++ tail) ≡ none
+unfolding cut and_then run taken
+cut_bad_method [] [] token stops why = refl
+cut_bad_method [] (x ∷ tail) token stops why = rw stops refl
+cut_bad_method (y ∷ name) tail token stops (inl empty) = absurd (cc only empty)
+cut_bad_method (y ∷ name) tail token stops (inr no_space) =
+    rw (run_complete is_tchar (y ∷ name) tail (λ empty. cc only empty) token stops, no_space) refl
+
+no_target : (tail : List ℕ) → Stops is_vchar tail → run is_vchar tail ≡ none
+unfolding run taken
+no_target [] stops = refl
+no_target (x ∷ tail) stops = rw stops refl
+
+pub cut_bad_target : (name target tail : List ℕ)
+    → IsToken name
+    → All is_vchar target
+    → Stops is_vchar tail
+    → (target ≡ []) ⊎ (after [ 32 ] tail ≡ none)
+    → cut (name ++ (32 ∷ (target ++ tail))) ≡ none
+unfolding cut and_then
+cut_bad_target name [] tail named visible stops why =
+    rw (run_complete is_tchar name (32 ∷ tail) named.0 named.1 space_is_no_token,
+        after_complete [ 32 ] tail, no_target tail stops) refl
+cut_bad_target name (y ∷ target) tail named visible stops (inl empty) = absurd (cc only empty)
+cut_bad_target name (y ∷ target) tail named visible stops (inr no_space) =
+    rw (run_complete is_tchar name (32 ∷ ((y ∷ target) ++ tail)) named.0 named.1 space_is_no_token,
+        after_complete [ 32 ] ((y ∷ target) ++ tail),
+        run_complete is_vchar (y ∷ target) tail (λ empty. cc only empty) visible stops, no_space)
+      refl
+
+pub cut_bad_version : (name target tail : List ℕ)
+    → IsToken name
+    → IsTarget target
+    → version tail ≡ none
+    → cut (name ++ (32 ∷ (target ++ (32 ∷ tail)))) ≡ none
+unfolding cut and_then
+cut_bad_version name target tail named aimed nothing =
+    rw (run_complete is_tchar name (32 ∷ (target ++ (32 ∷ tail))) named.0 named.1 space_is_no_token,
+        after_complete [ 32 ] (target ++ (32 ∷ tail)),
+        run_complete is_vchar target (32 ∷ tail) aimed.0 aimed.1 refl, after_complete [ 32 ] tail,
+        nothing)
+      refl
+
+pub cut_bad_end : (name target : List ℕ) (major minor : ℕ) (tail : List ℕ)
+    → IsToken name
+    → IsTarget target
+    → major < 10
+    → minor < 10
+    → after [ 13, 10 ] tail ≡ none
+    → cut (name ++ (32 ∷ (target ++ (32 ∷ (number major minor ++ tail))))) ≡ none
+unfolding cut and_then version
+cut_bad_end name target major minor tail named aimed first second no_end =
+    let after_major = 46 ∷ ((48 + minor) ∷ tail) in
+    let after_target = 72 ∷ (84 ∷ (84 ∷ (80 ∷ (47 ∷ ((48 + major) ∷ after_major))))) in
+    rw (run_complete is_tchar name (32 ∷ (target ++ (32 ∷ after_target))) named.0 named.1
+          space_is_no_token,
+        after_complete [ 32 ] (target ++ (32 ∷ after_target)),
+        run_complete is_vchar target (32 ∷ after_target) aimed.0 aimed.1 refl,
+        after_complete [ 32 ] after_target,
+        after_complete [ 72, 84, 84, 80, 47 ] ((48 + major) ∷ after_major),
+        digit_complete major after_major first, after_complete [ 46 ] ((48 + minor) ∷ tail),
+        digit_complete minor tail second, no_end)
+      refl
