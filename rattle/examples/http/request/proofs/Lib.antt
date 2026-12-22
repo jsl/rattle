@@ -3,21 +3,28 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Shapes
 pub mod Slices
+pub mod Theorems
 
 use Rattle.request.crate.needs as needs
 from Rattle.core.specs.Lemmas.Auto use auto
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, [], drop, false, inl, inr, length, refl, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌,
+    Bool, List, None, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌,
     ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.request.crate.proofs.Shapes use
+    bad_end, bad_name, drop_more, drop_past, goes_on_from_name, name_alone, nothing_is_no_line,
+    other_is_no_colon, padding, reads, short_goes_on, short_is_none, stops_before_differ, stops_more
 from Rattle.request.crate.proofs.Slices use
-    after_differs, left_at_end, left_skip, left_stay, span_empty, span_length, span_one,
+    after_differs, drop_split, left_at_end, left_skip, left_stay, run_all, run_stops, span_empty, span_length, span_one,
     span_split, stops_back, stops_front, taken_of_left
-from Rattle.request.specs use All, Stops, after, has, left, span
+from Rattle.request.crate.proofs.Theorems use read_is_complete, read_is_sound, unread_is_none
+from Rattle.request.specs use All, Stops, after, field_line, has, left, span, taken
 from Rattle.request.types use bytes-Class
-from RattleHttp.Runs use all_append
+from RattleHttp.Runs use all_append, all_of_append
+from RattleHttp.Grammar use is_blank, is_field_byte, is_tchar
 from native.Bool use eqb
 from native.List use drop_of_length-le, get_elem?, length-drop, take-append-drop, take-length
 from std.List use append-nil, append_assoc, reverse
@@ -220,3 +227,250 @@ bytes-trim-returns-clause-ends known =
           subst (λ text. Stops (has bytes-Class.Blank) (reverse text))
             (sym (span_empty input s e way.back-test.is)) tt
     ]
+
+-- ---- what `read_field` says, from what `field_at` found
+
+pub line-read_field-returns-clause-unread {𝓁} : needs.line-read_field-returns-clause-unread-goal {𝓁}
+line-read_field-returns-clause-unread known =
+    unread_is_none known.args.input.now known.args.start known.field_at.result
+      known.field_at.ensures.outcome
+
+pub line-read_field-returns-clause-sound {𝓁} : needs.line-read_field-returns-clause-sound-goal {𝓁}
+line-read_field-returns-clause-sound known =
+    read_is_sound known.args.input.now known.args.start known.field_at.result
+      known.field_at.ensures.outcome
+
+pub line-read_field-returns-clause-complete {𝓁}
+    : needs.line-read_field-returns-clause-complete-goal {𝓁}
+line-read_field-returns-clause-complete known =
+    read_is_complete known.args.input.now known.args.start known.field_at.result
+      known.field_at.ensures.outcome
+
+-- ---- a field line
+
+-- A name, its colon and the run of value bytes, as the two scans found them.
+line_shape : (input : List ℕ) (start name_end after_colon line_end : ℕ)
+    → start ≤ name_end
+    → name_end ≤ length input
+    → name_end ≢ start
+    → get_elem? input name_end ≡ Some 58
+    → after_colon ≡ name_end + 1
+    → after_colon ≤ line_end
+    → line_end ≤ length input
+    → taken is_tchar (drop start input) ≡ span input start name_end
+    → taken is_field_byte (drop after_colon input) ≡ span input after_colon line_end
+    → left is_field_byte (drop after_colon input) ≡ drop line_end input
+    → (drop start input
+        ≡ span input start name_end
+          ++ (58 ∷ (span input after_colon line_end ++ drop line_end input)))
+      × span input start name_end ≢ []
+      × All is_tchar (span input start name_end)
+      × All is_field_byte (span input after_colon line_end)
+      × Stops is_field_byte (drop line_end input)
+line_shape input start name_end after_colon line_end ordered within some_ colon next first last
+  name value rest =
+    let size : length (span input start name_end) ≡ name_end - start =
+      span_length input start name_end ordered within in
+    let named : span input start name_end ≢ [] =
+      λ empty. some_ (omega (sym size ∙ ap length empty, ordered)) in
+    let colon_and_on : drop name_end input ≡ 58 ∷ drop after_colon input =
+      drop_next input name_end colon ∙ ap (λ k. 58 ∷ drop k input) (sym next) in
+    let shape : drop start input
+        ≡ span input start name_end
+          ++ (58 ∷ (span input after_colon line_end ++ drop line_end input)) =
+      drop_split input start name_end ordered
+      ∙ ap (λ tail. span input start name_end ++ tail)
+          (colon_and_on ∙ ap (λ tail. 58 ∷ tail) (drop_split input after_colon line_end first)) in
+    (shape, named, run_all is_tchar input start name_end name,
+      run_all is_field_byte input after_colon line_end value,
+      run_stops is_field_byte input after_colon line_end rest)
+
+pub line-field_at-returns-then-start-len-clause-outcome {𝓁}
+    : needs.line-field_at-returns-then-start-len-clause-outcome-goal {𝓁}
+line-field_at-returns-then-start-len-clause-outcome known =
+    let input = known.args.input.now in
+    let start = known.args.start in
+    let past : length input ≤ start = omega (known.if-start-len.is, known.len-len.ensures.value) in
+    let line : List ℕ = [ 97, 58, 13, 10 ] in
+    let more : List ℕ = padding (start - length input) ++ line in
+    let none_ : field_line (drop start input) ≡ None =
+      ap field_line (drop_of_length-le input past) ∙ nothing_is_no_line in
+    (none_, (more, λ nothing. goes_on_from_name [] tt
+        (ap field_line (sym (drop_past input start line past)) ∙ nothing)))
+
+pub line-field_at-returns-then-name_end-len-clause-outcome {𝓁}
+    : needs.line-field_at-returns-then-name_end-len-clause-outcome-goal {𝓁}
+line-field_at-returns-then-name_end-len-clause-outcome known =
+    let input = known.args.input.now in
+    let start = known.args.start in
+    let end = known.scan-name_end.result in
+    let line : List ℕ = [ 97, 58, 13, 10 ] in
+    let within : start ≤ length input =
+      omega (known.if-start-len.is, known.len-len.ensures.value) in
+    let name = span input start end in
+    let token : All is_tchar name =
+      run_all is_tchar input start end known.scan-name_end.ensures.found in
+    let ended : drop end input ≡ [] =
+      drop_of_length-le input (omega (known.if-name_end-len.is, known.len-len.ensures.value)) in
+    let shape : drop start input ≡ name ++ [] =
+      drop_split input start end known.scan-name_end.ensures.within.0
+      ∙ ap (λ tail. name ++ tail) ended in
+    let further : drop start (input ++ line) ≡ name ++ line =
+      drop_more input start line within
+      ∙ ap (λ text. text ++ line) (shape ∙ append-nil name) in
+    (ap field_line shape ∙ name_alone name token,
+      (line, λ nothing. goes_on_from_name name token (ap field_line (sym further) ∙ nothing)))
+
+pub line-field_at-returns-then-input-ne58-clause-outcome {𝓁}
+    : needs.line-field_at-returns-then-input-ne58-clause-outcome-goal {𝓁}
+line-field_at-returns-then-input-ne58-clause-outcome known more =
+    let input = known.args.input.now in
+    let start = known.args.start in
+    let end = known.scan-name_end.result in
+    let name = span input start end in
+    let tail = drop end input in
+    let within : start ≤ length input =
+      omega (known.if-start-len.is, known.len-len.ensures.value) in
+    let inside : end < length input =
+      omega (known.if-name_end-len.is, known.len-len.ensures.value,
+        known.scan-name_end.ensures.within.1) in
+    let token : All is_tchar name =
+      run_all is_tchar input start end known.scan-name_end.ensures.found in
+    let nonempty : tail ≢ [] =
+      λ empty. absurd (omega (ap length empty, length-drop end input, inside)) in
+    let stops : Stops is_tchar (tail ++ more) =
+      stops_more is_tchar tail more
+        (run_stops is_tchar input start end known.scan-name_end.ensures.rest) nonempty in
+    let shape : drop start (input ++ more) ≡ name ++ (tail ++ more) =
+      drop_more input start more within
+      ∙ ap (λ text. text ++ more) (drop_split input start end known.scan-name_end.ensures.within.0)
+      ∙ append_assoc name tail more in
+    let why : (name ≡ []) ⊎ (after [ 58 ] (tail ++ more) ≡ None) =
+      elim known.after-if-name_end-start-2.branch [
+        | inl way ↦ inl (span_empty input start end (omega (way.if-name_end-start.is)))
+        | inr way ↦
+            inr (ap (λ text. after [ 58 ] (text ++ more))
+                (drop_next input end way.element-input.is)
+              ∙ other_is_no_colon way.element-input.value (drop (end + 1) input ++ more)
+                  way.if-input-ne58.is)
+      ] in
+    ap field_line shape ∙ bad_name name (tail ++ more) token stops why
+
+pub line-field_at-returns-in-Short-clause-outcome {𝓁}
+    : needs.line-field_at-returns-in-Short-clause-outcome-goal {𝓁}
+line-field_at-returns-in-Short-clause-outcome known =
+    let input = known.args.input.now in
+    let start = known.args.start in
+    let name_end = known.scan-name_end.result in
+    let after_colon = known.after_colon.result in
+    let line_end = known.scan-line_end.result in
+    let name = span input start name_end in
+    let raw = span input after_colon line_end in
+    let tail = drop line_end input in
+    let within : start ≤ length input =
+      omega (known.if-start-len.is, known.len-len.ensures.value) in
+    let colon : get_elem? input name_end ≡ Some 58 =
+      known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne58.is in
+    let found =
+      line_shape input start name_end after_colon line_end known.scan-name_end.ensures.within.0
+        known.scan-name_end.ensures.within.1 known.if-name_end-start.is colon known.after_colon.is
+        known.scan-line_end.ensures.within.0 known.scan-line_end.ensures.within.1
+        known.scan-name_end.ensures.found known.scan-line_end.ensures.found
+        known.scan-line_end.ensures.rest in
+    let cut = known.literal.ensures.short known.in-Short.is in
+    let missing = cut.0 in
+    let further : drop start (input ++ missing)
+        ≡ (name ++ (58 ∷ (raw ++ tail))) ++ missing =
+      drop_more input start missing within ∙ ap (λ text. text ++ missing) found.0 in
+    (ap field_line found.0
+        ∙ short_is_none name raw tail missing found.1 found.2 found.3 cut.1 cut.2,
+      (missing, λ nothing. short_goes_on name raw tail missing found.1 found.2 found.3 cut.1
+          (ap field_line (sym further) ∙ nothing)))
+
+pub line-field_at-returns-in-Differs-clause-outcome {𝓁}
+    : needs.line-field_at-returns-in-Differs-clause-outcome-goal {𝓁}
+line-field_at-returns-in-Differs-clause-outcome known more =
+    let input = known.args.input.now in
+    let start = known.args.start in
+    let name_end = known.scan-name_end.result in
+    let after_colon = known.after_colon.result in
+    let line_end = known.scan-line_end.result in
+    let name = span input start name_end in
+    let raw = span input after_colon line_end in
+    let tail = drop line_end input in
+    let within : start ≤ length input =
+      omega (known.if-start-len.is, known.len-len.ensures.value) in
+    let colon : get_elem? input name_end ≡ Some 58 =
+      known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne58.is in
+    let found =
+      line_shape input start name_end after_colon line_end known.scan-name_end.ensures.within.0
+        known.scan-name_end.ensures.within.1 known.if-name_end-start.is colon known.after_colon.is
+        known.scan-line_end.ensures.within.0 known.scan-line_end.ensures.within.1
+        known.scan-name_end.ensures.found known.scan-line_end.ensures.found
+        known.scan-line_end.ensures.rest in
+    let differs = known.literal.ensures.differs known.in-Differs.is in
+    let shape : drop start (input ++ more) ≡ name ++ (58 ∷ (raw ++ (tail ++ more))) =
+      drop_more input start more within
+      ∙ ap (λ text. text ++ more) found.0
+      ∙ append_assoc name (58 ∷ (raw ++ tail)) more
+      ∙ ap (λ text. name ++ (58 ∷ text)) (append_assoc raw tail more) in
+    ap field_line shape
+      ∙ bad_end name raw (tail ++ more) found.1 found.2 found.3
+          (stops_before_differ tail found.4 differs more) (differs more)
+
+pub line-field_at-returns-clause-outcome {𝓁} : needs.line-field_at-returns-clause-outcome-goal {𝓁}
+line-field_at-returns-clause-outcome known =
+    let input = known.args.input.now in
+    let start = known.args.start in
+    let name_end = known.scan-name_end.result in
+    let after_colon = known.after_colon.result in
+    let line_end = known.scan-line_end.result in
+    let next = known.next.result in
+    let from_ = known.trim-value.result.start in
+    let to_ = known.trim-value.result.end in
+    let name = span input start name_end in
+    let before = span input after_colon from_ in
+    let value = span input from_ to_ in
+    let behind = span input to_ line_end in
+    let colon : get_elem? input name_end ≡ Some 58 =
+      known.element-input.is ∙ ap (λ x. Some x) known.if-input-ne58.is in
+    let found =
+      line_shape input start name_end after_colon line_end known.scan-name_end.ensures.within.0
+        known.scan-name_end.ensures.within.1 known.if-name_end-start.is colon known.after_colon.is
+        known.scan-line_end.ensures.within.0 known.scan-line_end.ensures.within.1
+        known.scan-name_end.ensures.found known.scan-line_end.ensures.found
+        known.scan-line_end.ensures.rest in
+    let trimmed_ = known.trim-value.ensures in
+    let matched = known.literal.ensures.matched known.in-Matched.is in
+    let two : next ≡ line_end + 2 = known.next.is in
+    let ended : drop line_end input ≡ 13 ∷ (10 ∷ drop next input) =
+      matched.0 ∙ ap (λ k. 13 ∷ (10 ∷ drop k input)) (sym two) in
+    let outer : span input after_colon line_end ≡ before ++ span input from_ line_end =
+      span_split input after_colon from_ line_end trimmed_.within.0
+        (omega (trimmed_.within.1, trimmed_.within.2)) known.scan-line_end.ensures.within.1 in
+    let inner : span input from_ line_end ≡ value ++ behind =
+      span_split input from_ to_ line_end trimmed_.within.1 trimmed_.within.2
+        known.scan-line_end.ensures.within.1 in
+    let parts : span input after_colon line_end ≡ before ++ (value ++ behind) =
+      outer ∙ ap (λ text. before ++ text) inner in
+    let bytes : All is_field_byte value =
+      (all_of_append is_field_byte value behind
+        (all_of_append is_field_byte before (value ++ behind)
+          (subst (All is_field_byte) parts found.3)).1).0 in
+    let text : drop start input
+        ≡ name ++ (58 ∷ (before ++ (value ++ (behind ++ (13 ∷ (10 ∷ drop next input)))))) =
+      found.0
+      ∙ ap (λ raw. name ++ (58 ∷ (raw ++ drop line_end input))) parts
+      ∙ ap (λ tail. name ++ (58 ∷ ((before ++ (value ++ behind)) ++ tail))) ended
+      ∙ ap (λ rest. name ++ (58 ∷ rest))
+          (append_assoc before (value ++ behind) (13 ∷ (10 ∷ drop next input))
+            ∙ ap (λ rest. before ++ rest)
+                (append_assoc value behind (13 ∷ (10 ∷ drop next input)))) in
+    (reads (drop start input) name before value behind (drop next input) text found.1 found.2
+        trimmed_.before bytes trimmed_.behind trimmed_.starts trimmed_.ends,
+      (refl,
+        omega (known.scan-name_end.ensures.within.0, known.if-name_end-start.is),
+        omega (trimmed_.within.0, known.after_colon.is),
+        trimmed_.within.1,
+        omega (trimmed_.within.2, two),
+        omega (matched.1, two)))

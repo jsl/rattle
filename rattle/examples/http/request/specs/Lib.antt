@@ -2,13 +2,18 @@
 
 -- What the contracts say. The grammar and its readers are those of `RattleHttp`, the grammar next door.
 
-from RattleGenerated.Prelude use List, drop, take, ℕ, ◌-◌
-from RattleHttp.Grammar use is_blank, is_field_byte, is_tchar, is_vchar
-from Rattle.request.types use bytes-Class
+from RattleGenerated.Prelude use List, drop, length, take, ℕ, ◌-◌, ◌≤◌, ◌<◌
+from RattleHttp.Grammar use Field, is_blank, is_field_byte, is_tchar, is_vchar
+from RattleHttp.Reading use field_line
+from Rattle.request.types use bytes-Class, bytes-Span, line-Field, line-Line
 from std.Bool use Bool
+from std.List use ◌++◌
+from std.Logic use ◌≢◌
+from std.Option use none, some
+from std.Path use ◌≡◌
 
-pub from RattleHttp.Grammar use All, Stops
-pub from RattleHttp.Reading use after, left, taken
+pub from RattleHttp.Grammar use All, Field, IsFieldLine, Stops, crlf, joined
+pub from RattleHttp.Reading use after, field_line, left, taken
 pub from std.List use reverse
 
 abbrev pub has : bytes-Class → ℕ → Bool
@@ -20,3 +25,33 @@ has bytes-Class.Blank byte = is_blank byte
 -- the bytes of the input from `start` to `end`
 abbrev pub span : List ℕ → ℕ → ℕ → List ℕ
 span input start end = take (end - start) (drop start input)
+
+abbrev pub bytes_of : List ℕ → bytes-Span → List ℕ
+bytes_of input found = span input found.start found.end
+
+-- a field that was read, as the grammar writes a field
+abbrev pub field_of : List ℕ → line-Field → Field
+field_of input field =
+    record { name = bytes_of input field.name; value = bytes_of input field.value }
+
+-- A field line at `start` that ends before `next`: its parts stand in order, within the input.
+abbrev pub InOrder : ℕ → line-Field → ℕ → ℕ → Type 0
+InOrder start field next size =
+    field.name.start ≡ start
+    × field.name.start < field.name.end
+    × field.name.end < field.value.start
+    × field.value.start ≤ field.value.end
+    × field.value.end < next
+    × next ≤ size
+
+-- What a result of `read_field` says of the input. A refusal holds however the input goes on, and an
+-- incomplete line can go on to be read.
+abbrev pub Outcome : List ℕ → ℕ → line-Line → Type 0
+Outcome input start (line-Line.Read field next) =
+    (field_line (drop start input) ≡ some (field_of input field, drop next input))
+    × InOrder start field next (length input)
+Outcome input start line-Line.Incomplete =
+    (field_line (drop start input) ≡ none)
+    × ((more : List ℕ) × field_line (drop start (input ++ more)) ≢ none)
+Outcome input start line-Line.Refused =
+    (more : List ℕ) → field_line (drop start (input ++ more)) ≡ none
