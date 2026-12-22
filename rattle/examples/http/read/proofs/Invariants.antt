@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.read.crate.given use write_request-given
+from Rattle.read.specs use Bounded
+from RattleGenerated.Prelude use length
+
+-- The fields that are still to be written lie within the input.
+abbrev pub write_request {𝓁} : write_request-given {𝓁, _}
+write_request = record {
+  loop-field = λ now. Bounded now.field-iterator (length now.input.now);
+}

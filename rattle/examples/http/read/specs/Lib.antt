@@ -1,0 +1,16 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `write_request` needs of the offsets: the bounds that `request::parse` proves of its result.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.request.types use line-Field
+from std.List use List, [], ◌∷◌
+
+pub from Rattle.request.specs use Bounded, InBounds
+
+-- Fields that lie within the bytes of a head lie within any input that holds the head.
+pub widen : (fields : List line-Field) (low high : ℕ) → low ≤ high → Bounded fields low → Bounded fields high
+widen [] low high within bounded = tt
+widen (field ∷ later) low high within bounded =
+    (bounded.0, omega (bounded.1, within), bounded.2, omega (bounded.3, within),
+      widen later low high within bounded.4)

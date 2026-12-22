@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The text of an answer. It is gathered in a vector and written out whenever much of it has come together, so
+//! that a long suffix is not held a second time as text.
+
+use std::io;
+
+const OUTPUT: u32 = 1;
+
+/// How many bytes of text are gathered before they are written.
+const MUCH: usize = 65536;
+
+pub fn push(out: &mut Vec<u8>, text: &[u8]) {
+    out.extend_from_slice(text);
+}
+
+/// Writes what has been gathered if it is `least` bytes or more.
+#[unconfined]
+pub fn send(out: &mut Vec<u8>, least: usize) -> io::Result<()> {
+    if out.len() >= least {
+        io::write_all(OUTPUT, out)?;
+        out.clear();
+    }
+    Ok(())
+}
+
+/// Two lower-case hex digits for each byte, or `-` for no bytes.
+#[unconfined]
+pub fn push_hex(out: &mut Vec<u8>, bytes: &[u8]) -> io::Result<()> {
+    if bytes.is_empty() {
+        out.push(b'-');
+    }
+    for &byte in bytes {
+        out.push(digit(byte / 16));
+        out.push(digit(byte % 16));
+        send(out, MUCH)?;
+    }
+    Ok(())
+}
+
+fn digit(value: u8) -> u8
+    requires { value < 16 }
+{
+    if value < 10 { b'0' + value } else { b'a' + (value - 10) }
+}
+
+/// The number in decimal.
+pub fn push_number(out: &mut Vec<u8>, number: usize) {
+    if number >= 10 {
+        push_number(out, number / 10);
+    }
+    out.push(b'0' + (number % 10) as u8);
+}
