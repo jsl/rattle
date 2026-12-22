@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! One field line and its CRLF, as `field_line` of the grammar reads it.
+
+use crate::bytes::{Class, Match, Span, literal, scan, trim};
+
+/// A field: where its name is, and its value without the blanks around it.
+#[derive(Clone, Copy)]
+pub struct Field {
+    pub name: Span,
+    pub value: Span,
+}
+
+/// What `read_field` found.
+#[derive(Clone, Copy)]
+pub enum Line {
+    /// A field, and the offset just after the CRLF of its line.
+    Read(Field, usize),
+    /// The input ended inside what may yet be a field line.
+    Incomplete,
+    /// No field line starts here, however the input goes on.
+    Refused,
+}
+
+/// Reads the field line at `start`, with its CRLF. An offset past the end of the input gives `Incomplete`.
+///
+/// The clauses are about `field_line` of the grammar on the input from `start` on. `sound` and `complete` say
+/// the same in the grammar's own words.
+pub fn read_field(input: &[u8], start: usize) -> Line
+    ensures read {
+        (field : types.line-Field) (next : ℕ) → result ≡ types.line-Line.Read field next
+        → (specs.field_line (drop start input.now)
+              ≡ Some (specs.field_of input.now field, drop next input.now))
+          × specs.InOrder start field next (length input.now)
+    }
+    ensures unread {
+        (result ≡ types.line-Line.Incomplete) ⊎ (result ≡ types.line-Line.Refused)
+        → specs.field_line (drop start input.now) ≡ None
+    }
+    ensures refused {
+        result ≡ types.line-Line.Refused
+        → (more : List ℕ) → specs.field_line (drop start (input.now ++ more)) ≡ None
+    }
+    ensures incomplete {
+        result ≡ types.line-Line.Incomplete
+        → (more : List ℕ) × specs.field_line (drop start (input.now ++ more)) ≢ None
+    }
+    ensures sound {
+        (field : types.line-Field) (next : ℕ) → result ≡ types.line-Line.Read field next
+        → (line : List ℕ)
+          × (drop start input.now ≡ specs.joined [ line, specs.crlf, drop next input.now ])
+          × specs.IsFieldLine line (specs.field_of input.now field)
+    }
+    ensures complete {
+        (line rest : List ℕ) (wanted : specs.Field)
+        → drop start input.now ≡ specs.joined [ line, specs.crlf, rest ]
+        → specs.IsFieldLine line wanted
+        → (field : types.line-Field) × (next : ℕ)
+          × (result ≡ types.line-Line.Read field next)
+          × (specs.field_of input.now field ≡ wanted)
+          × (drop next input.now ≡ rest)
+    }
+{
+    field_at(input, start)
+}
+
+/// `read_field`, with all that it says in one clause.
+fn field_at(input: &[u8], start: usize) -> Line
+    ensures outcome { specs.Outcome input.now start result }
+{
+    let len = input.len();
+    if start > len {
+        return Line::Incomplete;
+    }
+    let name_end = scan(Class::Token, input, start);
+    if name_end == len {
+        return Line::Incomplete;
+    }
+    if name_end == start || input[name_end] != b':' {
+        return Line::Refused;
+    }
+    let after_colon = name_end + 1;
+    let line_end = scan(Class::FieldByte, input, after_colon);
+    let next = match literal(input, line_end, &[b'\r', b'\n']) {
+        Match::Matched => line_end + 2,
+        Match::Short => return Line::Incomplete,
+        Match::Differs => return Line::Refused,
+    };
+    let value = trim(input, after_colon, line_end);
+    Line::Read(Field { name: Span { start, end: name_end }, value }, next)
+}

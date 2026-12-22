@@ -1,0 +1,139 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Slices of the input, and the runs and fixed texts that are read in them. Nothing here is about a goal.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.request.specs use span
+from RattleHttp.Grammar use Stops
+from RattleHttp.Reading use after, left, taken
+from RattleHttp.Runs use taken_left
+from native.Bool use eqb
+from native.List use
+    drop, drop-drop, drop_of_length-le, get_elem?, length, length-append, length-drop, length-take_of_le, take,
+    take-append-drop
+from std.Bool use Bool, false, true
+from std.List use
+    List, [], append_assoc, append_cancel_right, reverse, reverse-append, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- slices
+
+pub drop_split : (input : List ℕ) (a b : ℕ) → a ≤ b → drop a input ≡ span input a b ++ drop b input
+drop_split input a b ordered =
+    let next : a + (b - a) ≡ b = omega in
+    let further : drop (b - a) (drop a input) ≡ drop b input =
+      drop-drop (b - a) a input ∙ ap (λ k. drop k input) next in
+    sym (take-append-drop (b - a) (drop a input))
+      ∙ ap (λ tail. span input a b ++ tail) further
+
+pub span_length : (input : List ℕ) (a b : ℕ)
+    → a ≤ b
+    → b ≤ length input
+    → length (span input a b) ≡ b - a
+span_length input a b ordered within =
+    length-take_of_le (b - a) (drop a input) (rw (length-drop a input) omega)
+
+-- ---- runs
+
+-- A byte of p is part of the run that goes on there.
+pub left_skip : (p : ℕ → Bool) (input : List ℕ) (i x : ℕ)
+    → get_elem? input i ≡ some x
+    → p x ≡ true
+    → left p (drop i input) ≡ left p (drop (i + 1) input)
+unfolding left
+left_skip p input i x found is = rw (drop_next input i found, is) refl
+
+-- A byte that is none of p ends it.
+pub left_stay : (p : ℕ → Bool) (input : List ℕ) (i x : ℕ)
+    → get_elem? input i ≡ some x
+    → p x ≡ false
+    → left p (drop i input) ≡ drop i input
+unfolding left
+left_stay p input i x found is = rw (drop_next input i found, is) refl
+
+-- What is left says what was taken.
+pub taken_of_left : (p : ℕ → Bool) (input : List ℕ) (start end : ℕ)
+    → start ≤ end
+    → end ≤ length input
+    → left p (drop start input) ≡ drop end input
+    → taken p (drop start input) ≡ span input start end
+taken_of_left p input start end ordered within is =
+    let both : taken p (drop start input) ++ drop end input ≡ drop start input =
+      ap (λ tail. taken p (drop start input) ++ tail) (sym is) ∙ taken_left p (drop start input) in
+    append_cancel_right (taken p (drop start input)) (span input start end) (drop end input)
+      (both ∙ drop_split input start end ordered)
+
+-- ---- a fixed text
+
+pub after_differs : (same : List ℕ) (x y : ℕ) (one other : List ℕ)
+    → eqb y x ≡ false
+    → after (same ++ (y ∷ one)) (same ++ (x ∷ other)) ≡ none
+unfolding after
+after_differs [] x y one other differs = rw differs refl
+after_differs (z ∷ same) x y one other differs = grind (after_differs same x y one other differs)
+
+-- ---- one more byte, at either end
+
+pub span_one : (input : List ℕ) (i x : ℕ) → get_elem? input i ≡ some x → span input i (i + 1) ≡ [ x ]
+span_one input i x found =
+    let one : (i + 1) - i ≡ 1 = omega in
+    ap (λ n. take n (drop i input)) one ∙ ap (λ text. take 1 text) (drop_next input i found)
+
+pub span_split : (input : List ℕ) (a b c : ℕ)
+    → a ≤ b
+    → b ≤ c
+    → c ≤ length input
+    → span input a c ≡ span input a b ++ span input b c
+span_split input a b c first second within =
+    let whole : drop a input ≡ (span input a b ++ span input b c) ++ drop c input =
+      drop_split input a b first
+      ∙ ap (λ tail. span input a b ++ tail) (drop_split input b c second)
+      ∙ sym (append_assoc (span input a b) (span input b c) (drop c input)) in
+    append_cancel_right (span input a c) (span input a b ++ span input b c) (drop c input)
+      (sym (drop_split input a c (omega (first, second))) ∙ whole)
+
+pub span_empty : (input : List ℕ) (a b : ℕ) → b ≤ a → span input a b ≡ []
+span_empty input a b behind =
+    let none_ : b - a ≡ 0 = omega in
+    ap (λ n. take n (drop a input)) none_
+
+-- A slice that starts with a byte that is none of p stops p at once.
+pub stops_front : (p : ℕ → Bool) (input : List ℕ) (a b x : ℕ)
+    → a < b
+    → b ≤ length input
+    → get_elem? input a ≡ some x
+    → p x ≡ false
+    → Stops p (span input a b)
+stops_front p input a b x some_ within found is =
+    let split : span input a b ≡ [ x ] ++ span input (a + 1) b =
+      span_split input a (a + 1) b omega omega within
+      ∙ ap (λ front. front ++ span input (a + 1) b) (span_one input a x found) in
+    subst (Stops p) (sym split) is
+
+pub stops_back : (p : ℕ → Bool) (input : List ℕ) (a b x : ℕ)
+    → a < b
+    → b ≤ length input
+    → get_elem? input (b - 1) ≡ some x
+    → p x ≡ false
+    → Stops p (reverse (span input a b))
+stops_back p input a b x some_ within found is =
+    let next : (b - 1) + 1 ≡ b = omega in
+    let last : span input (b - 1) b ≡ [ x ] =
+      ap (λ k. span input (b - 1) k) (sym next) ∙ span_one input (b - 1) x found in
+    let split : span input a b ≡ span input a (b - 1) ++ [ x ] =
+      span_split input a (b - 1) b omega omega within
+      ∙ ap (λ tail. span input a (b - 1) ++ tail) last in
+    let order : reverse (span input a b) ≡ x ∷ reverse (span input a (b - 1)) =
+      ap reverse split ∙ reverse-append (span input a (b - 1)) [ x ] in
+    subst (Stops p) (sym order) is
+
+pub left_at_end : (p : ℕ → Bool) (input : List ℕ) (i : ℕ)
+    → length input ≤ i
+    → left p (drop i input) ≡ drop i input
+unfolding left
+left_at_end p input i past =
+    let empty : drop i input ≡ [] = drop_of_length-le input past in
+    ap (left p) empty ∙ sym empty

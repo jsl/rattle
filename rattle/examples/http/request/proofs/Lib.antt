@@ -1,0 +1,222 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Slices
+
+use Rattle.request.crate.needs as needs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, [], drop, false, inl, inr, length, refl, take, true, ℕ, ◌++◌, ◌+◌, ◌-◌,
+    ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.request.crate.proofs.Slices use
+    after_differs, left_at_end, left_skip, left_stay, span_empty, span_length, span_one,
+    span_split, stops_back, stops_front, taken_of_left
+from Rattle.request.specs use All, Stops, after, has, left, span
+from Rattle.request.types use bytes-Class
+from RattleHttp.Runs use all_append
+from native.Bool use eqb
+from native.List use drop_of_length-le, get_elem?, length-drop, take-append-drop, take-length
+from std.List use append-nil, append_assoc, reverse
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+
+-- ---- classes
+
+pub bytes-in_class-returns {𝓁} : needs.bytes-in_class-returns-goal {𝓁}
+unfolding RattleHttp.Grammar.is_tchar RattleHttp.Grammar.is_blank RattleHttp.Grammar.is_field_byte
+    RattleHttp.Grammar.is_field_vchar
+bytes-in_class-returns known = grind_qf
+
+-- ---- runs
+
+pub bytes-scan-run-preserved {𝓁} : needs.bytes-scan-run-preserved-goal {𝓁}
+bytes-scan-run-preserved known =
+    let is : has known.args.class known.element-input.value ≡ true =
+      sym known.in_class.ensures.value ∙ known.if-not-in_class.is in
+    let next : known.end.result ≡ known.run.end + 1 = known.end.is in
+    (omega (known.run.invariant.0, next), omega (known.run-test.is, known.len.ensures.value, next),
+      ap (λ i. left (has known.args.class) (drop i known.args.input.now)) next
+        ∙ sym (left_skip (has known.args.class) known.args.input.now known.run.end
+            known.element-input.value known.element-input.is is)
+        ∙ known.run.invariant.2)
+
+pub bytes-scan-returns-clause-rest {𝓁} : needs.bytes-scan-returns-clause-rest-goal {𝓁}
+bytes-scan-returns-clause-rest known =
+    elim known.after-run.branch [
+      | inl way ↦
+          sym known.run.invariant.2
+            ∙ left_stay (has known.args.class) known.args.input.now known.run.end
+                way.element-input.value way.element-input.is
+                (sym way.in_class.ensures.value ∙ way.if-not-in_class.is)
+      | inr way ↦
+          sym known.run.invariant.2
+            ∙ left_at_end (has known.args.class) known.args.input.now known.run.end
+                (omega (way.run-test.is, known.len.ensures.value))
+    ]
+
+pub bytes-scan-returns-clause-found {𝓁} : needs.bytes-scan-returns-clause-found-goal {𝓁}
+bytes-scan-returns-clause-found known =
+    taken_of_left (has known.args.class) known.args.input.now known.args.start known.run.end
+      known.run.invariant.0 known.run.invariant.1 (bytes-scan-returns-clause-rest known)
+
+-- ---- fixed texts
+
+pub bytes-literal-returns-then-at-len-clause-short {𝓁}
+    : needs.bytes-literal-returns-then-at-len-clause-short-goal {𝓁}
+bytes-literal-returns-then-at-len-clause-short known _ =
+    let input = known.args.input.now in
+    let expected = known.args.expected.now in
+    let i = known.literal.i in
+    let ended : drop (known.args.at + i) input ≡ [] =
+      drop_of_length-le input
+        (omega (known.if-at-len.is, known.len-2.ensures.value)) in
+    let agreed : drop known.args.at input ≡ take i expected =
+      known.literal.invariant.2 ∙ ap (λ tail. take i expected ++ tail) ended
+        ∙ append-nil (take i expected) in
+    (drop i expected,
+      ap (λ front. front ++ drop i expected) agreed ∙ take-append-drop i expected,
+      λ empty. absurd (omega (ap length empty, length-drop i expected, known.literal-test.is,
+          known.len.ensures.value)))
+
+pub bytes-literal-returns-then-input-expected-clause-differs {𝓁}
+    : needs.bytes-literal-returns-then-input-expected-clause-differs-goal {𝓁}
+bytes-literal-returns-then-input-expected-clause-differs known _ more =
+    let input = known.args.input.now in
+    let expected = known.args.expected.now in
+    let i = known.literal.i in
+    let x = known.element-input.value in
+    let y = known.element-expected.value in
+    let other : eqb y x ≡ false = grind only (known.if-input-expected.is) in
+    let found : drop known.args.at input ++ more
+        ≡ take i expected ++ (x ∷ (drop (known.args.at + i + 1) input ++ more)) =
+      ap (λ text. text ++ more) known.literal.invariant.2
+        ∙ append_assoc (take i expected) (drop (known.args.at + i) input) more
+        ∙ ap (λ text. take i expected ++ (text ++ more))
+            (drop_next input (known.args.at + i) known.element-input.is) in
+    let wanted : expected ≡ take i expected ++ (y ∷ drop (i + 1) expected) =
+      sym (take-append-drop i expected)
+        ∙ ap (λ text. take i expected ++ text)
+            (drop_next expected i known.element-expected.is) in
+    ap (λ text. after text (drop known.args.at input ++ more)) wanted
+      ∙ ap (after (take i expected ++ (y ∷ drop (i + 1) expected))) found
+      ∙ after_differs (take i expected) x y (drop (i + 1) expected)
+          (drop (known.args.at + i + 1) input ++ more) other
+
+pub bytes-literal-literal-preserved {𝓁} : needs.bytes-literal-literal-preserved-goal {𝓁}
+bytes-literal-literal-preserved known =
+    let input = known.args.input.now in
+    let expected = known.args.expected.now in
+    let i = known.literal.i in
+    let y = known.element-expected.value in
+    let next : known.i.result ≡ i + 1 = known.i.is in
+    let same : known.element-input.value ≡ y = known.if-input-expected.is in
+    let taken_next : take (i + 1) expected ≡ take i expected ++ [ y ] =
+      take_next expected i known.element-expected.is in
+    let dropped : drop (known.args.at + i) input ≡ y ∷ drop (known.args.at + (i + 1)) input =
+      drop_next input (known.args.at + i) known.element-input.is
+      ∙ ap (λ head. head ∷ drop (known.args.at + i + 1) input) same
+      ∙ ap (λ k. y ∷ drop k input) omega in
+    let agreed : drop known.args.at input
+        ≡ take (i + 1) expected ++ drop (known.args.at + (i + 1)) input =
+      known.literal.invariant.2
+      ∙ ap (λ tail. take i expected ++ tail) dropped
+      ∙ sym (append_assoc (take i expected) [ y ] (drop (known.args.at + (i + 1)) input))
+      ∙ ap (λ front. front ++ drop (known.args.at + (i + 1)) input) (sym taken_next) in
+    subst (λ k. (k ≤ length expected) × (known.args.at + k ≤ length input)
+          × (drop known.args.at input ≡ take k expected ++ drop (known.args.at + k) input))
+      (sym next)
+      (omega (known.literal-test.is, known.len.ensures.value),
+        omega (known.if-at-len.is, known.len-2.ensures.value), agreed)
+
+pub bytes-literal-returns-clause-matched {𝓁} : needs.bytes-literal-returns-clause-matched-goal {𝓁}
+bytes-literal-returns-clause-matched known _ =
+    let input = known.args.input.now in
+    let expected = known.args.expected.now in
+    let all_of_it : known.literal.i ≡ length expected =
+      omega (known.literal.invariant.0, known.literal-test.is, known.len.ensures.value) in
+    let agreed : drop known.args.at input
+        ≡ take (length expected) expected ++ drop (known.args.at + length expected) input =
+      subst (λ k. drop known.args.at input ≡ take k expected ++ drop (known.args.at + k) input)
+        all_of_it known.literal.invariant.2 in
+    (agreed ∙ ap (λ front. front ++ drop (known.args.at + length expected) input)
+        (take-length expected),
+      omega (known.literal.invariant.1, all_of_it))
+
+-- ---- blanks
+
+pub bytes-trim-front-preserved {𝓁} : needs.bytes-trim-front-preserved-goal {𝓁}
+bytes-trim-front-preserved known =
+    let input = known.args.input.now in
+    let s = known.front.start in
+    let x = known.element-input.value in
+    let next : known.start.result ≡ s + 1 = known.start.is in
+    let blank : has bytes-Class.Blank x ≡ true =
+      sym known.in_class.ensures.value ∙ known.if-not-in_class.is in
+    let within : s + 1 ≤ length input = omega (known.front-test.is, known.requires.1) in
+    let split : span input known.args.from (s + 1) ≡ span input known.args.from s ++ [ x ] =
+      span_split input known.args.from s (s + 1) known.front.invariant.0 omega within
+      ∙ ap (λ tail. span input known.args.from s ++ tail)
+          (span_one input s x known.element-input.is) in
+    (omega (known.front.invariant.0, next), omega (known.front-test.is, next),
+      subst (λ k. All (has bytes-Class.Blank) (span input known.args.from k)) (sym next)
+        (subst (All (has bytes-Class.Blank)) (sym split)
+          (all_append (has bytes-Class.Blank) (span input known.args.from s) [ x ]
+            known.front.invariant.2 (blank, tt))))
+
+pub bytes-trim-back-preserved {𝓁} : needs.bytes-trim-back-preserved-goal {𝓁}
+bytes-trim-back-preserved known =
+    let input = known.args.input.now in
+    let e = known.back.end in
+    let x = known.element-input.value in
+    let back : known.end.result ≡ e - 1 = known.end.is in
+    let blank : has bytes-Class.Blank x ≡ true =
+      sym known.in_class-2.ensures.value ∙ known.if-not-in_class-2.is in
+    let next : (e - 1) + 1 ≡ e = omega (known.back-test.is) in
+    let last : span input (e - 1) e ≡ [ x ] =
+      ap (λ k. span input (e - 1) k) (sym next) ∙ span_one input (e - 1) x known.element-input.is in
+    let split : span input (e - 1) known.args.to ≡ [ x ] ++ span input e known.args.to =
+      span_split input (e - 1) e known.args.to omega known.back.invariant.1 known.requires.1
+      ∙ ap (λ front. front ++ span input e known.args.to) last in
+    (omega (known.back-test.is, back), omega (known.back.invariant.1, back),
+      subst (λ k. All (has bytes-Class.Blank) (span input k known.args.to)) (sym back)
+        (subst (All (has bytes-Class.Blank)) (sym split) (blank, known.back.invariant.2)))
+
+pub bytes-trim-returns-clause-starts {𝓁} : needs.bytes-trim-returns-clause-starts-goal {𝓁}
+bytes-trim-returns-clause-starts known =
+    let input = known.args.input.now in
+    let s = known.front.start in
+    let e = known.back.end in
+    let cases : (s < e) ⊎ (e ≤ s) = omega in
+    elim cases [
+      | inr none_ ↦ subst (Stops (has bytes-Class.Blank)) (sym (span_empty input s e none_)) tt
+      | inl some_ ↦
+          elim known.after-front.branch [
+            | inl way ↦
+                stops_front (has bytes-Class.Blank) input s e way.element-input.value some_
+                  (omega (known.back.invariant.1, known.requires.1)) way.element-input.is
+                  (sym way.in_class.ensures.value ∙ way.if-not-in_class.is)
+            | inr way ↦
+                absurd (omega (way.front-test.is, known.back.invariant.1, some_))
+          ]
+    ]
+
+pub bytes-trim-returns-clause-ends {𝓁} : needs.bytes-trim-returns-clause-ends-goal {𝓁}
+bytes-trim-returns-clause-ends known =
+    let input = known.args.input.now in
+    let s = known.front.start in
+    let e = known.back.end in
+    elim known.after-back.branch [
+      | inl way ↦
+          stops_back (has bytes-Class.Blank) input s e way.element-input.value way.back-test.is
+            (omega (known.back.invariant.1, known.requires.1)) way.element-input.is
+            (sym way.in_class-2.ensures.value ∙ way.if-not-in_class-2.is)
+      | inr way ↦
+          subst (λ text. Stops (has bytes-Class.Blank) (reverse text))
+            (sym (span_empty input s e way.back-test.is)) tt
+    ]

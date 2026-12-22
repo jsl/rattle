@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the contracts say. The grammar and its readers are those of `RattleHttp`, the grammar next door.
+
+from RattleGenerated.Prelude use List, drop, take, ℕ, ◌-◌
+from RattleHttp.Grammar use is_blank, is_field_byte, is_tchar, is_vchar
+from Rattle.request.types use bytes-Class
+from std.Bool use Bool
+
+pub from RattleHttp.Grammar use All, Stops
+pub from RattleHttp.Reading use after, left, taken
+pub from std.List use reverse
+
+abbrev pub has : bytes-Class → ℕ → Bool
+has bytes-Class.Token byte = is_tchar byte
+has bytes-Class.Visible byte = is_vchar byte
+has bytes-Class.FieldByte byte = is_field_byte byte
+has bytes-Class.Blank byte = is_blank byte
+
+-- the bytes of the input from `start` to `end`
+abbrev pub span : List ℕ → ℕ → ℕ → List ℕ
+span input start end = take (end - start) (drop start input)
