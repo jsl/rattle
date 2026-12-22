@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
--- Written-out inputs for which the public theorems say something. For each, `ParseOutcome` leaves `parse` one
--- result only, so none of the three results is empty talk.
+-- Written-out inputs for which the public theorems say something. For each, `ParseOutcome`, which `parse`
+-- proves of its result, leaves one result only, so none of the three results is empty talk.
 
 from Prim.Native.Nat use ℕ
 from RattleHttp.Grammar use Head, IsHead

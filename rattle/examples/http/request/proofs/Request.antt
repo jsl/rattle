@@ -9,13 +9,13 @@
 --   Incomplete      request input ≡ none, head input ≡ none, and some continuation of the input is a head
 --   Refused         request (input ++ more) ≡ none for every more
 --
--- Each theorem below follows from that, for every list of bytes, and each is a clause of `parse` under the
--- same name. `head_of` gives the head that the offsets of `found` point at.
+-- That is the clause `outcome` of `parse`. Each theorem below follows from it, for every list of bytes, and each
+-- is a clause of `parse` under the same name. `head_of` gives the head that the offsets of `found` point at.
 
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleHttp.Grammar use Head, IsHead
 from RattleHttp.Reading use head
-from RattleHttp.Requests use IsRequest, one_request, request, request_complete, request_sound
+from RattleHttp.Requests use IsRequest, one_request, request, request_reads
 from Rattle.request.specs use
     Bounded, InBounds, InPlace, NoRequest, Ordered, ParseOutcome, head_of
 from Rattle.request.types use head-Parsed, head-Request, line-Field
@@ -87,7 +87,7 @@ pub sound : (input : List ℕ) (result : head-Parsed) → ParseOutcome input res
       × (input ≡ take found.length input ++ drop found.length input)
 sound input result outcome found is =
     let n = found.length in
-    let read = request_sound input (head_of input found) (drop n input)
+    let read = (request_reads input (head_of input found) (drop n input)).0
           (gives_request input result outcome found is) in
     let front = read.0 in
     let split : input ≡ take n input ++ drop n input = sym (take-append-drop n input) in
@@ -117,7 +117,7 @@ complete input result outcome front rest wanted text is = go result outcome
           × (drop found.length input ≡ rest)
 
     there : request input ≡ some (wanted, rest)
-    there = ap request text ∙ request_complete front wanted rest is
+    there = ap request text ∙ (request_reads (front ++ rest) wanted rest).1 (front, refl, is)
 
     go : (answer : head-Parsed) → ParseOutcome input answer → Read answer
     go (head-Parsed.Complete found) out =
@@ -143,7 +143,7 @@ pub unique : (input : List ℕ) (result : head-Parsed) → ParseOutcome input re
 unique input result outcome found is front rest wanted text there =
     one_request input wanted (head_of input found) rest (drop found.length input)
       (front, text, there)
-      (request_sound input (head_of input found) (drop found.length input)
+      ((request_reads input (head_of input found) (drop found.length input)).0
         (gives_request input result outcome found is))
 
 -- ---- 5. no complete result, just where `request` gives nothing, just where no prefix is a request
@@ -161,13 +161,14 @@ no_prefix input = (forth, λ nothing. back nothing (request input) refl)
     forth : request input ≡ none → NoRequest input
     forth nothing front rest found text is =
         some_is_not_none (found, rest)
-          (sym (ap request text ∙ request_complete front found rest is) ∙ nothing)
+          (sym (ap request text ∙ (request_reads (front ++ rest) found rest).1 (front, refl, is))
+            ∙ nothing)
 
     back : NoRequest input → (answer : Option (Head × List ℕ)) → request input ≡ answer
         → request input ≡ none
     back nothing none e = e
     back nothing (some read) e =
-        let it = request_sound input read.0 read.1 e in
+        let it = (request_reads input read.0 read.1).0 e in
         absurd (nothing it.0 read.1 read.0 it.1 it.2)
 
 -- ---- 6. a refusal is for good
