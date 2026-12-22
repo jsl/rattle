@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reads all of standard input, gives it to `request::parse`, and writes what that found.
+//!
+//! The exit status is 0 for a request, 1 for an input that is refused and 2 for one that ends too soon. It is 3
+//! if the input can't be read and 4 if the answer can't be written. `request::parse` is the only reader of the
+//! bytes here: what is printed of a request is cut from the input at the offsets that it gives.
+//!
+//! What is checked of this crate is that it does not panic, which includes that each offset lies in the input. No
+//! contract says what it reads or writes.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod text;
+
+use std::io::{self, Read};
+
+use request::bytes::Span;
+use request::{Parsed, Request, parse};
+
+use crate::text::{push, push_hex, push_number, send};
+
+const OUTPUT: u32 = 1;
+const ERRORS: u32 = 2;
+
+#[unconfined]
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() {
+        return fail(b"read: cannot read standard input\n", 3);
+    }
+    let (answer, status) = match parse(&input) {
+        Parsed::Complete(request) => (write_request(&input, &request), 0),
+        Parsed::Refused => (io::write_all(OUTPUT, b"status refused\nend\n"), 1),
+        Parsed::Incomplete => (io::write_all(OUTPUT, b"status incomplete\nend\n"), 2),
+    };
+    match answer {
+        Ok(()) => status,
+        Err(_) => fail(b"read: cannot write standard output\n", 4),
+    }
+}
+
+/// Says on standard error what went wrong. Nothing more can be done if that fails too.
+#[unconfined]
+fn fail(message: &[u8], status: u8) -> u8 {
+    let _ = io::write_all(ERRORS, message);
+    status
+}
+
+/// Writes the parts of a request, one to a line, and the bytes that follow its head.
+#[unconfined]
+fn write_request(input: &[u8], request: &Request) -> io::Result<()>
+    requires { specs.InBounds request.now (length input.now) }
+{
+    let mut out = Vec::new();
+    push(&mut out, b"status complete\nmethod ");
+    write_part(&mut out, input, request.method)?;
+    push(&mut out, b"\ntarget ");
+    write_part(&mut out, input, request.target)?;
+    push(&mut out, b"\nversion ");
+    push_number(&mut out, request.major as usize);
+    push(&mut out, b" ");
+    push_number(&mut out, request.minor as usize);
+    push(&mut out, b"\nfields ");
+    push_number(&mut out, request.fields.len());
+    push(&mut out, b"\n");
+    for field in &request.fields {
+        push(&mut out, b"field ");
+        write_part(&mut out, input, field.name)?;
+        push(&mut out, b" ");
+        write_part(&mut out, input, field.value)?;
+        push(&mut out, b"\n");
+    }
+    let suffix = &input[request.length..];
+    push(&mut out, b"consumed ");
+    push_number(&mut out, request.length);
+    push(&mut out, b"\nsuffix_len ");
+    push_number(&mut out, suffix.len());
+    push(&mut out, b"\nsuffix ");
+    push_hex(&mut out, suffix)?;
+    push(&mut out, b"\nend\n");
+    send(&mut out, 0)
+}
+
+/// Writes the bytes of the input at `part`.
+#[unconfined]
+fn write_part(out: &mut Vec<u8>, input: &[u8], part: Span) -> io::Result<()>
+    requires { part.start ≤ part.end × part.end ≤ length input.now }
+{
+    push_hex(out, &input[part.start..part.end])
+}

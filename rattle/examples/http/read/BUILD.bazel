@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "read",
+    logic = "//examples/http/request:with_grammar",
+    deps = [
+        "//examples/http/request",
+        "//library/std",
+    ],
+)
+
+sh_test(
+    name = "run_test",
+    size = "small",
+    srcs = ["run.sh"],
+    args = ["$(rootpath :read)"],
+    data = [":read"],
+    tags = [
+        "runs_program",
+    ],
+)

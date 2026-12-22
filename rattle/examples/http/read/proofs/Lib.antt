@@ -1,0 +1,19 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.read.crate.needs use write_request-loop-field-init-goal
+from Rattle.read.specs use Bounded, widen
+from RattleGenerated.Prelude use length
+from std.Path use subst, sym
+
+pub ruleset default_tactic = (auto)
+
+-- The loop starts with all the fields, which lie within the head and so within the input.
+pub write_request-loop-field-init {𝓁} : write_request-loop-field-init-goal {𝓁}
+write_request-loop-field-init known =
+    subst (λ fields. Bounded fields (length known.args.input.now)) (sym known.into_iter.ensures.value)
+      (widen known.args.request.now.fields known.args.request.now.length (length known.args.input.now)
+        known.requires.1 known.requires.6)
