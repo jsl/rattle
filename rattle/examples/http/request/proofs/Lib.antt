@@ -6,6 +6,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Cuts
 pub mod Fields
 pub mod Hosts
+pub mod Request
 pub mod Shapes
 pub mod Slices
 pub mod Starts
@@ -39,13 +40,15 @@ from Rattle.request.crate.proofs.Starts use
 from Rattle.request.crate.proofs.Wholes use
     parsed_complete, parsed_incomplete, parsed_refused, parsed_sound, parsed_unread
 from Rattle.request.crate.proofs.Hosts use
-    between_is_span, bounded_step, digits, four, literal_end, literal_no_address,
-    literal_no_end, literal_other_end, name_of_four, name_of_other_length, no_more_values,
+    allowed, between_is_span, bounded_step, denied, digits, four, literal_end, literal_no_address,
+    literal_no_end, literal_other_end, name_of_four, name_of_other_length, no_head, no_more_values,
     no_value, one_value, port_colon, port_empty, port_no_colon, rule_is, two_values, value_bracket,
     value_empty, value_name, values_step, first_differs, fourth_differs, name_read, none_seen, one_seen,
     second_differs, third_differs
+from Rattle.request.crate.proofs.Request use
+    bounds, complete, fields_bounded, gives_request, incomplete, no_prefix, refused, sound, unique, unread
 from Rattle.request.specs use
-    Bounded, Within, head_of, host_rule, is_host_name, is_host_value, is_port_part, request, seen,
+    Bounded, ParseOutcome, Within, head_of, host_rule, is_host_name, is_host_value, is_port_part, request, seen,
     All, LineStart, Ordered, Stops, VersionOutcome, after, bytes_of, crlf, field_line, field_of, has,
     head, left, number, span, taken
 from RattleHttp.Grammar use AreFieldLines, IsTarget, IsToken, is_vchar
@@ -1356,6 +1359,83 @@ head-head_at-returns-clause-outcome known =
         ordered_wider request.target.end known.lines.fields at (at + 2) known.lines.invariant.3
           omega,
         omega, omega (matched.1)))
+
+-- ---- `parse`: each clause is the theorem of the same name in `Request`, from what `parse_at` found
+
+pub parse-returns-clause-gives_request {𝓁} : needs.parse-returns-clause-gives_request-goal {𝓁}
+parse-returns-clause-gives_request known =
+    gives_request known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
+
+pub parse-returns-clause-bounds {𝓁} : needs.parse-returns-clause-bounds-goal {𝓁}
+parse-returns-clause-bounds known =
+    bounds known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
+
+pub parse-returns-clause-sound {𝓁} : needs.parse-returns-clause-sound-goal {𝓁}
+parse-returns-clause-sound known =
+    sound known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
+
+pub parse-returns-clause-complete {𝓁} : needs.parse-returns-clause-complete-goal {𝓁}
+parse-returns-clause-complete known =
+    complete known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
+
+pub parse-returns-clause-unique {𝓁} : needs.parse-returns-clause-unique-goal {𝓁}
+parse-returns-clause-unique known =
+    unique known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
+
+pub parse-returns-clause-unread {𝓁} : needs.parse-returns-clause-unread-goal {𝓁}
+parse-returns-clause-unread known =
+    unread known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
+
+pub parse-returns-clause-no_prefix {𝓁} : needs.parse-returns-clause-no_prefix-goal {𝓁}
+parse-returns-clause-no_prefix known = no_prefix known.args.input.now
+
+pub parse-returns-clause-refused {𝓁} : needs.parse-returns-clause-refused-goal {𝓁}
+parse-returns-clause-refused known =
+    refused known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
+
+pub parse-returns-clause-incomplete {𝓁} : needs.parse-returns-clause-incomplete-goal {𝓁}
+parse-returns-clause-incomplete known =
+    incomplete known.args.input.now known.parse_at.result known.parse_at.ensures.outcome
+
+-- ---- `parse_at`
+
+pub parse_at-host_rule-requires {𝓁} : needs.parse_at-host_rule-requires-goal {𝓁}
+parse_at-host_rule-requires known =
+    let found = known.in-Complete.field-0 in
+    let placed =
+      (known.read_head.ensures.read found known.in-Complete.is).1 in
+    (fields_bounded found.target.end found.fields found.length (length known.args.input.now)
+      placed.4 placed.6).0
+
+pub parse_at-returns-clause-outcome {𝓁} : needs.parse_at-returns-clause-outcome-goal {𝓁}
+parse_at-returns-clause-outcome known =
+    let input = known.args.input.now in
+    elim known.match-read_head.branch [
+      | inl way ↦
+          let found = way.in-Complete.field-0 in
+          let read = known.read_head.ensures.read found way.in-Complete.is in
+          elim way.if-host_rule.branch [
+            | inl holds ↦
+                subst (ParseOutcome input) (sym (way.value-is ∙ holds.value-is))
+                  (allowed input (head_of input found) (drop found.length input) read.0
+                      (sym way.host_rule.ensures.outcome ∙ holds.if-host_rule.is),
+                    read.1)
+            | inr fails ↦
+                subst (ParseOutcome input) (sym (way.value-is ∙ fails.value-is))
+                  (denied input (head_of input found) (drop found.length input) read.0
+                    (sym way.host_rule.ensures.outcome ∙ fails.if-host_rule.is))
+          ]
+      | inr (inl way) ↦
+          let nothing : head input ≡ None =
+            known.read_head.ensures.unread (inl way.in-Incomplete.is) in
+          subst (ParseOutcome input) (sym way.value-is)
+            (no_head input nothing,
+              (nothing, known.read_head.ensures.incomplete way.in-Incomplete.is))
+      | inr (inr way) ↦
+          subst (ParseOutcome input) (sym way.value-is)
+            (λ more. no_head (input ++ more)
+              (known.read_head.ensures.refused way.in-Refused.is more))
+    ]
 
 -- ---- the port
 

@@ -1,0 +1,191 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The public theorems about `request::parse`, in the words of the grammar: `request`, `IsRequest`,
+-- `request_reads` and `one_request` are those of `RattleHttp.Requests`, unchanged.
+--
+-- `parse` in `src/lib.rt` proves of its result `ParseOutcome input result` (in `specs/Lib.antt`):
+--
+--   Complete found  request input ≡ some (head_of input found, drop found.length input), the spans in order
+--   Incomplete      request input ≡ none, head input ≡ none, and some continuation of the input is a head
+--   Refused         request (input ++ more) ≡ none for every more
+--
+-- Each theorem below follows from that, for every list of bytes, and each is a clause of `parse` under the
+-- same name. `head_of` gives the head that the offsets of `found` point at.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleHttp.Grammar use Head, IsHead
+from RattleHttp.Reading use head
+from RattleHttp.Requests use IsRequest, one_request, request, request_complete, request_sound
+from Rattle.request.specs use
+    Bounded, InBounds, InPlace, NoRequest, Ordered, ParseOutcome, head_of
+from Rattle.request.types use head-Parsed, head-Request, line-Field
+from native.List use drop, length, length-append, length-drop, take, take-append-drop
+from std.List use List, [], append-nil, append_cancel_right, ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+some_is_not_none : {A : Type 0} (x : A) → some x ≢ none
+some_is_not_none x is = cc only is
+
+-- What a complete result says, for the request that it carries.
+complete_outcome : (input : List ℕ) (result : head-Parsed)
+    → ParseOutcome input result
+    → (found : head-Request)
+    → result ≡ head-Parsed.Complete found
+    → (request input ≡ some (head_of input found, drop found.length input))
+      × InPlace found (length input)
+complete_outcome input result outcome found is = subst (ParseOutcome input) is outcome
+
+-- A refused or unfinished input has no request.
+none_otherwise : (input : List ℕ) (result : head-Parsed)
+    → ParseOutcome input result
+    → ((found : head-Request) → result ≢ head-Parsed.Complete found)
+    → request input ≡ none
+none_otherwise input (head-Parsed.Complete found) outcome not_it = absurd (not_it found refl)
+none_otherwise input head-Parsed.Incomplete outcome not_it = outcome.0
+none_otherwise input head-Parsed.Refused outcome not_it = rw append-nil at (outcome [])
+
+-- ---- 1. a complete result is what `request` gives, with the same rest
+
+pub gives_request : (input : List ℕ) (result : head-Parsed) → ParseOutcome input result
+    → (found : head-Request) → result ≡ head-Parsed.Complete found
+    → request input ≡ some (head_of input found, drop found.length input)
+gives_request input result outcome found is = (complete_outcome input result outcome found is).0
+
+-- ---- 2. the offsets are in bounds, and in the order of the source
+
+pub fields_bounded : (low : ℕ) (fields : List line-Field) (high size : ℕ)
+    → Ordered low fields high
+    → high ≤ size
+    → Bounded fields size × low ≤ size
+fields_bounded low [] high size ordered within = (tt, omega (ordered, within))
+fields_bounded low (field ∷ later) high size ordered within =
+    let rest = fields_bounded (suc field.value.end) later high size ordered.4 within in
+    ((omega (ordered.2), omega (ordered.2, ordered.3, rest.1), ordered.3, omega (rest.1), rest.0),
+      omega (ordered.0, ordered.1, ordered.2, ordered.3, rest.1))
+
+pub in_bounds : (found : head-Request) (size : ℕ) → InPlace found size → InBounds found size
+in_bounds found size placed =
+    let fields =
+      fields_bounded found.target.end found.fields found.length found.length placed.4 omega in
+    (placed.5, placed.6, omega (placed.1), omega (placed.2, placed.3, fields.1),
+      omega (placed.3), fields.1, fields.0)
+
+pub bounds : (input : List ℕ) (result : head-Parsed) → ParseOutcome input result
+    → (found : head-Request) → result ≡ head-Parsed.Complete found
+    → InBounds found (length input) × InPlace found (length input)
+bounds input result outcome found is =
+    let placed = (complete_outcome input result outcome found is).1 in
+    (in_bounds found (length input) placed, placed)
+
+-- ---- 3. the bytes before the offset `length` are a request, and the rest is untouched
+
+pub sound : (input : List ℕ) (result : head-Parsed) → ParseOutcome input result
+    → (found : head-Request) → result ≡ head-Parsed.Complete found
+    → IsRequest (take found.length input) (head_of input found)
+      × (input ≡ take found.length input ++ drop found.length input)
+sound input result outcome found is =
+    let n = found.length in
+    let read = request_sound input (head_of input found) (drop n input)
+          (gives_request input result outcome found is) in
+    let front = read.0 in
+    let split : input ≡ take n input ++ drop n input = sym (take-append-drop n input) in
+    let same : front ≡ take n input =
+      append_cancel_right front (take n input) (drop n input) (sym read.1 ∙ split) in
+    (subst (λ text. IsRequest text (head_of input found)) same read.2, split)
+
+-- ---- 4. every request at the start of the input is read, whatever follows it
+
+pub complete : (input : List ℕ) (result : head-Parsed) → ParseOutcome input result
+    → (front rest : List ℕ) (wanted : Head)
+    → input ≡ front ++ rest
+    → IsRequest front wanted
+    → (found : head-Request)
+      × (result ≡ head-Parsed.Complete found)
+      × (head_of input found ≡ wanted)
+      × (found.length ≡ length front)
+      × (drop found.length input ≡ rest)
+complete input result outcome front rest wanted text is = go result outcome
+  where
+    Read : head-Parsed → Type 0
+    Read answer =
+        (found : head-Request)
+          × (answer ≡ head-Parsed.Complete found)
+          × (head_of input found ≡ wanted)
+          × (found.length ≡ length front)
+          × (drop found.length input ≡ rest)
+
+    there : request input ≡ some (wanted, rest)
+    there = ap request text ∙ request_complete front wanted rest is
+
+    go : (answer : head-Parsed) → ParseOutcome input answer → Read answer
+    go (head-Parsed.Complete found) out =
+        let both : some (head_of input found, drop found.length input) ≡ some (wanted, rest) =
+          sym out.0 ∙ there in
+        let left_over : drop found.length input ≡ rest = cc only both in
+        let taken_ : length input - found.length ≡ length rest =
+          sym (length-drop found.length input) ∙ ap length left_over in
+        let whole : length input ≡ length front + length rest =
+          ap length text ∙ length-append front rest in
+        (found, refl, cc only both, omega (taken_, whole, out.1.5, out.1.6), left_over)
+    go head-Parsed.Incomplete out = absurd (some_is_not_none (wanted, rest) (sym there ∙ out.0))
+    go head-Parsed.Refused out =
+        absurd (some_is_not_none (wanted, rest) (sym there ∙ rw append-nil at (out [])))
+
+-- There is one request at most at the start of the input (`one_request`), and it is the one that was read.
+pub unique : (input : List ℕ) (result : head-Parsed) → ParseOutcome input result
+    → (found : head-Request) → result ≡ head-Parsed.Complete found
+    → (front rest : List ℕ) (wanted : Head)
+    → input ≡ front ++ rest
+    → IsRequest front wanted
+    → (wanted ≡ head_of input found) × (rest ≡ drop found.length input)
+unique input result outcome found is front rest wanted text there =
+    one_request input wanted (head_of input found) rest (drop found.length input)
+      (front, text, there)
+      (request_sound input (head_of input found) (drop found.length input)
+        (gives_request input result outcome found is))
+
+-- ---- 5. no complete result, just where `request` gives nothing, just where no prefix is a request
+
+pub unread : (input : List ℕ) (result : head-Parsed) → ParseOutcome input result
+    → ((found : head-Request) → result ≢ head-Parsed.Complete found) ↔ (request input ≡ none)
+unread input result outcome =
+    (none_otherwise input result outcome, λ nothing. λ found. λ is.
+      some_is_not_none (head_of input found, drop found.length input)
+        (sym (gives_request input result outcome found is) ∙ nothing))
+
+pub no_prefix : (input : List ℕ) → (request input ≡ none) ↔ NoRequest input
+no_prefix input = (forth, λ nothing. back nothing (request input) refl)
+  where
+    forth : request input ≡ none → NoRequest input
+    forth nothing front rest found text is =
+        some_is_not_none (found, rest)
+          (sym (ap request text ∙ request_complete front found rest is) ∙ nothing)
+
+    back : NoRequest input → (answer : Option (Head × List ℕ)) → request input ≡ answer
+        → request input ≡ none
+    back nothing none e = e
+    back nothing (some read) e =
+        let it = request_sound input read.0 read.1 e in
+        absurd (nothing it.0 read.1 read.0 it.1 it.2)
+
+-- ---- 6. a refusal is for good
+
+pub refused : (input : List ℕ) (result : head-Parsed) → ParseOutcome input result
+    → result ≡ head-Parsed.Refused
+    → (more : List ℕ) → request (input ++ more) ≡ none
+refused input result outcome is = subst (ParseOutcome input) is outcome
+
+-- ---- 7. an unfinished input: no request yet, the head has not ended, and a continuation of it is a head
+
+-- Such a head need not keep the rule for the `Host` field, so this does not say that a continuation is a
+-- request.
+pub incomplete : (input : List ℕ) (result : head-Parsed) → ParseOutcome input result
+    → result ≡ head-Parsed.Incomplete
+    → (request input ≡ none)
+      × (head input ≡ none)
+      × ((more : List ℕ) × (found : Head) × IsHead (input ++ more) found)
+incomplete input result outcome is =
+    let it = subst (ParseOutcome input) is outcome in
+    (it.0, it.1.0, it.1.1)
