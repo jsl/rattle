@@ -1,6 +1,6 @@
 # Reading HTTP/1.1 requests
 
-This example reads the head of an HTTP/1.1 request, proved against a written grammar. It has the grammar, a function in AnTT that reads a request, the proofs that the two agree, and in [`request`](request/src/lib.rt) a parser in Rattle, `request::parse`, proved against that function, the rule for the `Host` field included ([#151](https://github.com/openrattleorg/rattle/issues/151)). The web stack's server does not use it.
+This example reads the head of an HTTP/1.1 request, proved against a written grammar. It has the grammar, a function in AnTT that reads a request, the proofs that the two agree, and in [`request`](request/src/lib.rt) a parser in Rattle, `request::parse`, proved against that function, the rule for the `Host` field included ([#151](https://github.com/openrattleorg/rattle/issues/151)). The program [`read`](read/src/main.rt) runs it on standard input. The web stack's server does not use it.
 
 ## Why
 
@@ -36,6 +36,59 @@ bazel build //examples/http/request:request
 bazel test //examples/http/request:request_test
 ```
 
+## Running it
+
+[`read`](read/src/main.rt) reads all of standard input, gives it to `request::parse` and writes what that found. No other code here reads a request: what `read` prints of one, it cuts from the input at the offsets that `parse` gives. From `rattle/`:
+
+```sh
+printf 'GET /a HTTP/1.1\r\nHost: a\r\nD:\r\n\r\nXY' | bazel run //examples/http/read
+```
+
+```
+status complete
+method 474554
+target 2f61
+version 1 1
+fields 2
+field 486f7374 61
+field 44 -
+consumed 32
+suffix_len 2
+suffix 5859
+end
+```
+
+Bytes are written in hex, two digits each, and `-` stands for none, so the input and the suffix may hold any bytes. A `field` line has a name and its value, without the blanks around it, in the order of the request. `consumed` is the length of the head, and `suffix` is all that follows it, which may be a body, another request or anything else.
+
+A refused input gives `status refused` and `end`, and one that ends too soon `status incomplete` and `end`. The exit status tells them apart:
+
+| Status | Meaning |
+|---|---|
+| 0 | The input starts with a request |
+| 1 | Refused: no continuation of the input is a request |
+| 2 | Incomplete: the input has no head yet. A closed standard input reads as an empty one |
+| 3 | Standard input can't be read |
+| 4 | Standard output can't be written. Part of the answer may have been written |
+
+```sh
+printf 'GET  /a HTTP/1.1\r\n\r\n' | bazel run //examples/http/read        # status refused, exit 1
+printf 'GET /a HTTP/1.1\r\nHost: a\r\n' | bazel run //examples/http/read   # status incomplete, exit 2
+```
+
+### What is and isn't proved of `read`
+
+The build proves that `read` does not panic. That includes that each offset it cuts at lies in the input, which follows from what `parse` proves. No contract says what it reads or writes: that it takes all of standard input, prints what `parse` found and exits with these statuses is only tested, by [`read/run.sh`](read/run.sh):
+
+```sh
+bazel test //examples/http/read:run_test
+```
+
+What it assumes and uses:
+
+- **I/O.** It waits for the end of its input, with no time limit, so a sender that never closes keeps it waiting. An answer is written in several parts.
+- **Memory.** It holds the whole input in one `Vec`, one entry for each field in another, and about 64 KiB of text to be written. There is no limit on any of them. If it is refused memory, it [aborts](../../docs/REFERENCE.md#a-panic-aborts) with `SIGTRAP` (status 133 in a shell) and says nothing, and a system that runs short may kill it instead. Neither is an answer about the input. Under a `ulimit -v` too low for the 256 MiB of address space that an executable reserves, it dies by `SIGSEGV`.
+- **Compiler and system.** It is built for x86-64 Linux only. A proof is worth what the checker, the compiler and the assumed contracts of the system are: see [what a verdict claims](../../docs/THREAT_MODEL.md).
+
 ## Where it is strict
 
 Where RFC 9112 leaves a recipient a choice, the grammar takes the strict side:
@@ -56,10 +109,11 @@ The web stack's parser, [`stack/http`](../../../stack/http/README.md), is plain 
 
 ## What isn't covered
 
-- The four forms of a request target. The grammar takes any run of visible ASCII characters. So it does not say that a `Host` is to be ignored when the target is in absolute form (RFC 9112 section 3.2.2), and the parser, which reads only a path, refuses such a target.
+- The four forms of a request target. The grammar takes any run of visible ASCII characters. So it does not say that a `Host` is to be ignored when the target is in absolute form (RFC 9112 section 3.2.2), and the web stack's parser, which reads only a path, refuses such a target.
 - What fields mean. Apart from `Host`, it doesn't look at `Content-Length` or `Transfer-Encoding`. So nothing is said yet about where the body ends, which is the other half of request smuggling.
 - Limits on the size of a head. A server needs one.
 - Responses.
+- The server that runs. The web stack's server still reads HTTP/1.1 requests with [`stack/http`](../../../stack/http/README.md). Nothing here proves anything of that parser or of the server: the list of heads above is what ties its tests to the grammar, for those heads only.
 
 ## Checking it
 
