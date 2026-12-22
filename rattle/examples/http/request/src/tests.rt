@@ -61,6 +61,7 @@ fn tells_unfinished_from_refused() {
     assert!(length_of(b"GET / HTTP/1.1\r\nHost: a\r\n\r") == 0);
     // No continuation of this is a request, but it is not decided until the head has ended.
     assert!(length_of(b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n") == 0);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: a@b\r\n") == 0);
     assert!(length_of(b"GET  / HTTP/1.1\r\n\r\n") == 1);
     assert!(length_of(b"GET / HTTP/1.1\nHost: a\r\n\r\n") == 1);
 }

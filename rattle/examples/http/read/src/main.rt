@@ -4,7 +4,7 @@
 //!
 //! The exit status is 0 for a request, 1 for an input that is refused and 2 for one that ends too soon. It is 3
 //! if the input can't be read and 4 if the answer can't be written. `request::parse` is the only reader of the
-//! bytes here: what is printed of a request is cut from the input at the offsets that it gives.
+//! bytes here: the bytes that are printed of a request are cut from the input at the offsets that it gives.
 //!
 //! What is checked of this crate is that it does not panic, which includes that each offset lies in the input. No
 //! contract says what it reads or writes.
