@@ -1,0 +1,35 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, drop, length, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+from Rattle.request.crate.given use bytes-literal-given, bytes-scan-given, bytes-trim-given
+from Rattle.request.specs use All, has, left, span
+from Rattle.request.types use bytes-Class
+
+abbrev pub bytes-scan {𝓁} : bytes-scan-given {𝓁, _}
+bytes-scan = record {
+  run = λ now. now.start ≤ now.end × now.end ≤ length now.input.now
+      × left (has now.class) (drop now.end now.input.now)
+        ≡ left (has now.class) (drop now.start now.input.now);
+  run-measure = λ now. length now.input - now.end;
+}
+
+abbrev pub bytes-literal {𝓁} : bytes-literal-given {𝓁, _}
+bytes-literal = record {
+  literal = λ now. now.i ≤ length now.expected.now × now.at + now.i ≤ length now.input.now
+      × drop now.at now.input.now
+        ≡ take now.i now.expected.now ++ drop (now.at + now.i) now.input.now;
+  literal-measure = λ now. length now.expected - now.i;
+}
+
+abbrev pub bytes-trim {𝓁} : bytes-trim-given {𝓁, _}
+bytes-trim = record {
+  front = λ now. now.from ≤ now.start × now.start ≤ now.to
+      × All (has bytes-Class.Blank) (span now.input.now now.from now.start);
+  front-measure = λ now. now.to - now.start;
+  back = λ now. now.start ≤ now.end × now.end ≤ now.to
+      × All (has bytes-Class.Blank) (span now.input.now now.end now.to);
+  back-measure = λ now. now.end - now.start;
+}

@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The readers that every part of a head is read with: a run of one class of bytes, a fixed text, and the
+//! blanks around a value.
+
+/// A class of bytes of the grammar.
+#[derive(Clone, Copy)]
+pub enum Class {
+    /// What a method or a field's name consists of.
+    Token,
+    /// What a request target consists of.
+    Visible,
+    /// What may stand in a field's value, or around it.
+    FieldByte,
+    /// A space or a tab.
+    Blank,
+}
+
+/// A part of the input, half open.
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+
+/// What became of looking for a fixed text.
+#[derive(Clone, Copy)]
+pub enum Match {
+    /// The input goes on with the text.
+    Matched,
+    /// The input ended while it agreed with the text.
+    Short,
+    /// A byte of the input differs from the text.
+    Differs,
+}
+
+pub fn in_class(class: Class, byte: u8) -> bool
+    ensures { result ≡ specs.has class byte }
+{
+    match class {
+        Class::Token => {
+            (b'0' <= byte && byte <= b'9')
+                || (b'A' <= byte && byte <= b'Z')
+                || (b'a' <= byte && byte <= b'z')
+                || byte == b'!'
+                || byte == b'#'
+                || byte == b'$'
+                || byte == b'%'
+                || byte == b'&'
+                || byte == b'\''
+                || byte == b'*'
+                || byte == b'+'
+                || byte == b'-'
+                || byte == b'.'
+                || byte == b'^'
+                || byte == b'_'
+                || byte == b'`'
+                || byte == b'|'
+                || byte == b'~'
+        }
+        Class::Visible => 0x21 <= byte && byte <= 0x7e,
+        Class::FieldByte => {
+            (0x21 <= byte && byte <= 0x7e) || 0x80 <= byte || byte == b' ' || byte == b'\t'
+        }
+        Class::Blank => byte == b' ' || byte == b'\t',
+    }
+}
+
+/// The end of the run of bytes of `class` that starts at `start`.
+pub fn scan(class: Class, input: &[u8], start: usize) -> usize
+    requires { start ≤ length input.now }
+    ensures within { start ≤ result × result ≤ length input.now }
+    ensures rest { specs.left (specs.has class) (drop start input.now) ≡ drop result input.now }
+    ensures found { specs.taken (specs.has class) (drop start input.now) ≡ specs.span input.now start result }
+{
+    let mut end = start;
+    'run: while end < input.len() {
+        if !in_class(class, input[end]) {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+/// Whether `expected` stands in the input at `at`.
+pub fn literal(input: &[u8], at: usize, expected: &[u8]) -> Match
+    requires { at ≤ length input.now }
+    ensures matched {
+        result ≡ types.bytes-Match.Matched
+        → (drop at input.now ≡ expected.now ++ drop (at + length expected.now) input.now)
+          × at + length expected.now ≤ length input.now
+    }
+    ensures short {
+        result ≡ types.bytes-Match.Short
+        → (missing : List ℕ) × (drop at input.now ++ missing ≡ expected.now) × missing ≢ []
+    }
+    ensures differs {
+        result ≡ types.bytes-Match.Differs
+        → (more : List ℕ) → specs.after expected.now (drop at input.now ++ more) ≡ None
+    }
+{
+    let mut i = 0;
+    'literal: while i < expected.len() {
+        if at + i >= input.len() {
+            return Match::Short;
+        }
+        if input[at + i] != expected[i] {
+            return Match::Differs;
+        }
+        i += 1;
+    }
+    Match::Matched
+}
+
+/// What is left of `from..to` without the blanks around it.
+pub fn trim(input: &[u8], from: usize, to: usize) -> Span
+    requires { from ≤ to × to ≤ length input.now }
+    ensures within { from ≤ result.start × result.start ≤ result.end × result.end ≤ to }
+    ensures before { specs.All (specs.has types.bytes-Class.Blank) (specs.span input.now from result.start) }
+    ensures behind { specs.All (specs.has types.bytes-Class.Blank) (specs.span input.now result.end to) }
+    ensures starts {
+        specs.Stops (specs.has types.bytes-Class.Blank) (specs.span input.now result.start result.end)
+    }
+    ensures ends {
+        specs.Stops (specs.has types.bytes-Class.Blank)
+          (specs.reverse (specs.span input.now result.start result.end))
+    }
+{
+    let mut start = from;
+    'front: while start < to {
+        if !in_class(Class::Blank, input[start]) {
+            break;
+        }
+        start += 1;
+    }
+    let mut end = to;
+    'back: while start < end {
+        if !in_class(Class::Blank, input[end - 1]) {
+            break;
+        }
+        end -= 1;
+    }
+    Span { start, end }
+}

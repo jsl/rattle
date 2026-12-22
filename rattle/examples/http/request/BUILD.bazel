@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:proofs.bzl", "rattle_logic")
+load("//bazel:rules.bzl", "rattle_library")
+
+# The grammar in ../grammar, so that specs and proofs can import it as `RattleHttp`.
+rattle_logic(
+    name = "with_grammar",
+    libraries = {"//examples/http/grammar": "RattleHttp"},
+)
+
+rattle_library(
+    name = "request",
+    logic = ":with_grammar",
+    deps = ["//library/std"],
+)
