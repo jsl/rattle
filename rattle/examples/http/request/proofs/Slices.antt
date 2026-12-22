@@ -5,9 +5,9 @@
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
 from Rattle.request.specs use span
-from RattleHttp.Grammar use Stops
+from RattleHttp.Grammar use All, Stops
 from RattleHttp.Reading use after, left, taken
-from RattleHttp.Runs use taken_left
+from RattleHttp.Runs use all_taken, left_stops, taken_left
 from native.Bool use eqb
 from native.List use
     drop, drop-drop, drop_of_length-le, get_elem?, length, length-append, length-drop, length-take_of_le, take,
@@ -137,3 +137,14 @@ unfolding left
 left_at_end p input i past =
     let empty : drop i input ≡ [] = drop_of_length-le input past in
     ap (left p) empty ∙ sym empty
+
+-- what a run took, and that no more of it follows
+pub run_all : (p : ℕ → Bool) (input : List ℕ) (start end : ℕ)
+    → taken p (drop start input) ≡ span input start end
+    → All p (span input start end)
+run_all p input start end is = subst (All p) is (all_taken p (drop start input))
+
+pub run_stops : (p : ℕ → Bool) (input : List ℕ) (start end : ℕ)
+    → left p (drop start input) ≡ drop end input
+    → Stops p (drop end input)
+run_stops p input start end is = subst (Stops p) is (left_stops p (drop start input))

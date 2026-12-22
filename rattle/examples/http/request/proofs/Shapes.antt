@@ -1,0 +1,228 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `field_line` makes of each shape of text that `read_field` tells apart. Nothing here is about a goal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from RattleHttp.Grammar use
+    All, Field, IsFieldLine, Stops, is_blank, is_field_byte, is_field_vchar, is_tchar
+from RattleHttp.Lines use field_line_complete
+from RattleHttp.Reading use after, and_then, field_line, left, run, taken
+from RattleHttp.Runs use after_complete, all_append, left_all, run_complete
+from native.List use drop, length
+from native.Bool use eqb
+from std.List use List, [], append_assoc, reverse, ◌++◌, ◌∷◌
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- a line that is read
+
+pub reads : (text name before value behind rest : List ℕ)
+    → text ≡ name ++ (58 ∷ (before ++ (value ++ (behind ++ (13 ∷ 10 ∷ rest)))))
+    → name ≢ []
+    → All is_tchar name
+    → All is_blank before
+    → All is_field_byte value
+    → All is_blank behind
+    → Stops is_blank value
+    → Stops is_blank (reverse value)
+    → field_line text ≡ some (record { name = name; value = value }, rest)
+reads text name before value behind rest text_is named token first bytes last starts ends =
+    let line = name ++ (58 ∷ (before ++ (value ++ behind))) in
+    let field : Field = record { name = name; value = value } in
+    let is : IsFieldLine line field =
+      (before, behind, refl, (named, token), (bytes, starts, ends), first, last) in
+    let shape : text ≡ line ++ (13 ∷ 10 ∷ rest) =
+      text_is ∙ sym (simp append_assoc refl) in
+    ap field_line shape ∙ field_line_complete line field rest is
+
+-- ---- texts that are refused
+
+colon_is_no_token : is_tchar 58 ≡ false
+unfolding is_tchar
+colon_is_no_token = refl
+
+-- No name, or a name that no colon follows.
+pub bad_name : (name tail : List ℕ)
+    → All is_tchar name
+    → Stops is_tchar tail
+    → (name ≡ []) ⊎ (after [ 58 ] tail ≡ none)
+    → field_line (name ++ tail) ≡ none
+unfolding field_line and_then run taken
+bad_name [] [] token stops why = refl
+bad_name [] (x ∷ tail) token stops why = rw stops refl
+bad_name (y ∷ name) tail token stops (inl empty) = absurd (cc only empty)
+bad_name (y ∷ name) tail token stops (inr no_colon) =
+    rw (run_complete is_tchar (y ∷ name) tail (λ empty. cc only empty) token stops, no_colon) refl
+
+-- A value that something other than CRLF follows.
+pub bad_end : (name value tail : List ℕ)
+    → name ≢ []
+    → All is_tchar name
+    → All is_field_byte value
+    → Stops is_field_byte tail
+    → after [ 13, 10 ] tail ≡ none
+    → field_line (name ++ (58 ∷ (value ++ tail))) ≡ none
+unfolding field_line and_then
+bad_end name value tail named token bytes stops no_end =
+    rw (run_complete is_tchar name (58 ∷ (value ++ tail)) named token colon_is_no_token,
+        after_complete [ 58 ] (value ++ tail), left_all is_field_byte value tail bytes stops, no_end)
+      refl
+
+-- ---- texts that may go on
+
+cr_is_no_field_byte : is_field_byte 13 ≡ false
+unfolding is_field_byte is_field_vchar is_blank
+cr_is_no_field_byte = refl
+
+a_is_token : is_tchar 97 ≡ true
+unfolding is_tchar
+a_is_token = refl
+
+ends_in_a : (name : List ℕ) → name ++ [ 97 ] ≢ []
+ends_in_a [] is = cc only is
+ends_in_a (x ∷ name) is = cc only is
+
+-- The input ended within the name.
+pub goes_on_from_name : (name : List ℕ)
+    → All is_tchar name
+    → field_line (name ++ [ 97, 58, 13, 10 ]) ≢ none
+goes_on_from_name name token =
+    let text : name ++ [ 97, 58, 13, 10 ] ≡ (name ++ [ 97 ]) ++ (58 ∷ (13 ∷ 10 ∷ [])) =
+      sym (append_assoc name [ 97 ] [ 58, 13, 10 ]) in
+    let read =
+      reads (name ++ [ 97, 58, 13, 10 ]) (name ++ [ 97 ]) [] [] [] [] text (ends_in_a name)
+        (all_append is_tchar name [ 97 ] token (a_is_token, tt)) tt tt tt tt tt in
+    λ nothing. cc only (read, nothing)
+
+-- The input ended within the value or within its CRLF.
+pub goes_on_from_value : (name value : List ℕ)
+    → name ≢ []
+    → All is_tchar name
+    → All is_field_byte value
+    → field_line (name ++ (58 ∷ (value ++ [ 13, 10 ]))) ≢ none
+unfolding field_line and_then
+goes_on_from_value name value named token bytes =
+    let read :
+        field_line (name ++ (58 ∷ (value ++ [ 13, 10 ]))) ≢ none =
+      rw (run_complete is_tchar name (58 ∷ (value ++ [ 13, 10 ])) named token colon_is_no_token,
+          after_complete [ 58 ] (value ++ [ 13, 10 ]),
+          left_all is_field_byte value [ 13, 10 ] bytes cr_is_no_field_byte,
+          after_complete [ 13, 10 ] [])
+        (λ nothing. cc only nothing) in
+    read
+
+-- ---- more input
+
+pub drop_more : (input : List ℕ) (start : ℕ) (more : List ℕ)
+    → start ≤ length input
+    → drop start (input ++ more) ≡ drop start input ++ more
+drop_more input zero more within = refl
+drop_more [] (suc start) more within = absurd omega
+drop_more (x ∷ input) (suc start) more within = drop_more input start more omega
+
+-- so many bytes of no meaning
+pub padding : ℕ → List ℕ
+padding zero = []
+padding (suc n) = 0 ∷ padding n
+
+drop_padding : (n : ℕ) (more : List ℕ) → drop n (padding n ++ more) ≡ more
+unfolding padding
+drop_padding zero more = refl
+drop_padding (suc n) more = drop_padding n more
+
+drop_padded : (input : List ℕ) (n : ℕ) (more : List ℕ)
+    → drop (length input + n) (input ++ (padding n ++ more)) ≡ more
+drop_padded [] n more = ap (λ k. drop k (padding n ++ more)) omega ∙ drop_padding n more
+drop_padded (x ∷ input) n more =
+    let next : length (x ∷ input) + n ≡ suc (length input + n) = omega in
+    ap (λ k. drop k (x ∷ (input ++ (padding n ++ more)))) next ∙ drop_padded input n more
+
+pub drop_past : (input : List ℕ) (start : ℕ) (more : List ℕ)
+    → length input ≤ start
+    → drop start (input ++ (padding (start - length input) ++ more)) ≡ more
+drop_past input start more past =
+    let next : length input + (start - length input) ≡ start = omega in
+    ap (λ k. drop k (input ++ (padding (start - length input) ++ more))) (sym next)
+      ∙ drop_padded input (start - length input) more
+
+pub stops_more : (p : ℕ → Bool) (text more : List ℕ)
+    → Stops p text
+    → text ≢ []
+    → Stops p (text ++ more)
+stops_more p [] more stops some_ = absurd (some_ refl)
+stops_more p (x ∷ text) more stops some_ = stops
+
+-- ---- where CRLF should stand
+
+nothing_is_no_crlf : after [ 13, 10 ] [] ≡ none
+unfolding after
+nothing_is_no_crlf = refl
+
+cr_is_no_crlf : after [ 13, 10 ] [ 13 ] ≡ none
+unfolding after
+cr_is_no_crlf = refl
+
+nothing_after : (first second : List ℕ) → first ++ second ≡ [] → second ≡ []
+nothing_after [] second is = is
+nothing_after (x ∷ first) second is = absurd (cc only is)
+
+-- The input ended at a part of CRLF.
+pub short_is_none : (name value tail missing : List ℕ)
+    → name ≢ []
+    → All is_tchar name
+    → All is_field_byte value
+    → tail ++ missing ≡ [ 13, 10 ]
+    → missing ≢ []
+    → field_line (name ++ (58 ∷ (value ++ tail))) ≡ none
+short_is_none name value [] missing named token bytes is some_ =
+    bad_end name value [] named token bytes tt nothing_is_no_crlf
+short_is_none name value (x ∷ []) missing named token bytes is some_ =
+    let cr : x ≡ 13 = cc only is in
+    subst (λ it. field_line (name ++ (58 ∷ (value ++ [ it ]))) ≡ none) (sym cr)
+      (bad_end name value [ 13 ] named token bytes cr_is_no_field_byte cr_is_no_crlf)
+short_is_none name value (x ∷ y ∷ tail) missing named token bytes is some_ =
+    let ended : tail ++ missing ≡ [] = cc only is in
+    absurd (some_ (nothing_after tail missing ended))
+
+pub short_goes_on : (name value tail missing : List ℕ)
+    → name ≢ []
+    → All is_tchar name
+    → All is_field_byte value
+    → tail ++ missing ≡ [ 13, 10 ]
+    → field_line ((name ++ (58 ∷ (value ++ tail))) ++ missing) ≢ none
+short_goes_on name value tail missing named token bytes is =
+    let shape : (name ++ (58 ∷ (value ++ tail))) ++ missing ≡ name ++ (58 ∷ (value ++ [ 13, 10 ])) =
+      simp append_assoc (ap (λ it. name ++ (58 ∷ (value ++ it))) is) in
+    λ nothing. goes_on_from_value name value named token bytes (ap field_line (sym shape) ∙ nothing)
+
+crlf_is_crlf : after [ 13, 10 ] [ 13, 10 ] ≢ none
+crlf_is_crlf is = cc only (is, after_complete [ 13, 10 ] [])
+
+-- A text that differs from CRLF however it goes on stops a value, and so does what follows it.
+pub stops_before_differ : (tail : List ℕ)
+    → Stops is_field_byte tail
+    → ((more : List ℕ) → after [ 13, 10 ] (tail ++ more) ≡ none)
+    → (more : List ℕ) → Stops is_field_byte (tail ++ more)
+stops_before_differ [] stops differs more =
+    absurd (crlf_is_crlf (differs [ 13, 10 ]))
+stops_before_differ (x ∷ tail) stops differs more = stops
+
+-- ---- the name and what follows it
+
+nothing_is_no_colon : after [ 58 ] [] ≡ none
+unfolding after
+nothing_is_no_colon = refl
+
+pub nothing_is_no_line : field_line [] ≡ none
+nothing_is_no_line = bad_name [] [] tt tt (inl refl)
+
+pub name_alone : (name : List ℕ) → All is_tchar name → field_line (name ++ []) ≡ none
+name_alone name token = bad_name name [] token tt (inr nothing_is_no_colon)
+
+pub other_is_no_colon : (x : ℕ) (rest : List ℕ) → x ≢ 58 → after [ 58 ] (x ∷ rest) ≡ none
+unfolding after
+other_is_no_colon x rest other =
+    let not_it : eqb 58 x ≡ false = grind only (other) in
+    rw not_it refl

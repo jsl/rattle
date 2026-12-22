@@ -1,0 +1,87 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- From `Outcome`, what each clause of `read_field` says, through `field_line_sound` and `field_line_complete`.
+
+from Prim.Native.Nat use ℕ
+from RattleHttp.Grammar use Field, IsFieldLine, crlf, joined
+from RattleHttp.Lines use field_line_complete, field_line_sound
+from RattleHttp.Reading use field_line
+from Rattle.request.specs use InOrder, Outcome, field_of
+from Rattle.request.types use line-Field, line-Line
+from native.List use drop, length
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+some_is_not_none : {A : Type 0} (x : A) → some x ≢ none
+some_is_not_none x is = cc only is
+
+pub read_agrees : (input : List ℕ) (start : ℕ) (result : line-Line)
+    → Outcome input start result
+    → (field : line-Field) (next : ℕ)
+    → result ≡ line-Line.Read field next
+    → (field_line (drop start input) ≡ some (field_of input field, drop next input))
+      × InOrder start field next (length input)
+read_agrees input start result outcome field next is = subst (Outcome input start) is outcome
+
+pub unread_is_none : (input : List ℕ) (start : ℕ) (result : line-Line)
+    → Outcome input start result
+    → (result ≡ line-Line.Incomplete) ⊎ (result ≡ line-Line.Refused)
+    → field_line (drop start input) ≡ none
+unread_is_none input start result outcome (inl is) = (subst (Outcome input start) is outcome).0
+unread_is_none input start result outcome (inr is) =
+    rw append-nil at (subst (Outcome input start) is outcome [])
+
+pub refused_for_good : (input : List ℕ) (start : ℕ) (result : line-Line)
+    → Outcome input start result
+    → result ≡ line-Line.Refused
+    → (more : List ℕ) → field_line (drop start (input ++ more)) ≡ none
+refused_for_good input start result outcome is = subst (Outcome input start) is outcome
+
+pub incomplete_may_go_on : (input : List ℕ) (start : ℕ) (result : line-Line)
+    → Outcome input start result
+    → result ≡ line-Line.Incomplete
+    → (more : List ℕ) × field_line (drop start (input ++ more)) ≢ none
+incomplete_may_go_on input start result outcome is = (subst (Outcome input start) is outcome).1
+
+pub read_is_sound : (input : List ℕ) (start : ℕ) (result : line-Line)
+    → Outcome input start result
+    → (field : line-Field) (next : ℕ)
+    → result ≡ line-Line.Read field next
+    → (line : List ℕ)
+      × (drop start input ≡ joined [ line, crlf, drop next input ])
+      × IsFieldLine line (field_of input field)
+read_is_sound input start result outcome field next is =
+    field_line_sound (drop start input) (field_of input field) (drop next input)
+      (read_agrees input start result outcome field next is).0
+
+pub read_is_complete : (input : List ℕ) (start : ℕ) (result : line-Line)
+    → Outcome input start result
+    → (line rest : List ℕ) (wanted : Field)
+    → drop start input ≡ joined [ line, crlf, rest ]
+    → IsFieldLine line wanted
+    → (field : line-Field) × (next : ℕ)
+      × (result ≡ line-Line.Read field next)
+      × (field_of input field ≡ wanted)
+      × (drop next input ≡ rest)
+read_is_complete input start result outcome line rest wanted text is =
+    go result outcome
+  where
+    read : field_line (drop start input) ≡ some (wanted, rest)
+    read = ap field_line text ∙ field_line_complete line wanted rest is
+
+    go : (found : line-Line)
+        → Outcome input start found
+        → (field : line-Field) × (next : ℕ)
+          × (found ≡ line-Line.Read field next)
+          × (field_of input field ≡ wanted)
+          × (drop next input ≡ rest)
+    go (line-Line.Read field next) out =
+        let both : some (field_of input field, drop next input) ≡ some (wanted, rest) =
+          sym out.0 ∙ read in
+        (field, next, refl, cc only both, cc only both)
+    go line-Line.Incomplete out = absurd (some_is_not_none (wanted, rest) (sym read ∙ out.0))
+    go line-Line.Refused out =
+        absurd (some_is_not_none (wanted, rest)
+          (sym read ∙ rw append-nil at (out [])))
