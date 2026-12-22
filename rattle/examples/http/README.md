@@ -28,9 +28,9 @@ A request often passes through several programs, such as a proxy and then a serv
 - Every `IsRequest` at the start of the input is read as it is, whatever follows it, and there is one at most.
 - Not `Complete`: no start of the input is a request.
 - `Refused`: no continuation of the input is a request.
-- `Incomplete`: the input has no head yet, and some continuation of it is a head. That head may still break the `Host` rule, so no clause says that some continuation is a request. For the same reason the clauses do not say which of `Incomplete` and `Refused` is given for an unfinished head that already has two `Host` fields: either would keep them. This parser answers `Incomplete` there until the head ends, which is tested, not proved.
+- `Incomplete`: the input has no head yet, and some continuation of it is a head. That head may still break the `Host` rule, so no clause says that some continuation is a request. For the same reason the clauses do not say which of `Incomplete` and `Refused` is given for an unfinished head that already has two `Host` fields, or one with a bad value: either would keep them. This parser answers `Incomplete` there until the head ends, which is tested, not proved.
 
-[`request/proofs/Witnesses.antt`](request/proofs/Witnesses.antt) has written-out inputs that force each of the three results, and results with the right bytes at a wrong place that are refuted, and [`request/src/tests.rt`](request/src/tests.rt) runs the parser. There are no limits on the size of a head or the number of its fields, and the fields are collected in a `Vec`. The proofs do not say that there is memory for it: if `parse` is refused memory as that `Vec` grows, the process [aborts](../../docs/REFERENCE.md#a-panic-aborts), and there is no result. `#[total]` does not exclude that. From `rattle/`:
+[`request/proofs/Witnesses.antt`](request/proofs/Witnesses.antt) has written-out inputs that force each of the three results, and results with the right bytes at a wrong place that are refuted, and [`request/src/tests.rt`](request/src/tests.rt) runs the parser. Any two digits of a version are read, as in the grammar, and only HTTP/1.1 needs a `Host`: `HTTP/1.2` or `HTTP/2.7` without one is a request too. There are no limits on the size of a head or the number of its fields, and the fields are collected in a `Vec`. The proofs do not say that there is memory for it: if `parse` is refused memory as that `Vec` grows, the process [aborts](../../docs/REFERENCE.md#a-panic-aborts), and there is no result. `#[total]` does not exclude that. From `rattle/`:
 
 ```sh
 bazel build //examples/http/request:request
@@ -39,7 +39,7 @@ bazel test //examples/http/request:request_test
 
 ## Running it
 
-[`read`](read/src/main.rt) reads all of standard input, gives it to `request::parse` and writes what that found. No other code here reads a request: what `read` prints of one, it cuts from the input at the offsets that `parse` gives. From `rattle/`:
+[`read`](read/src/main.rt) reads all of standard input, gives it to `request::parse` and writes what that found. No other code here reads a request: the bytes that `read` prints of one, it cuts from the input at the offsets that `parse` gives. From `rattle/`:
 
 ```sh
 printf 'GET /a HTTP/1.1\r\nHost: a\r\nD:\r\n\r\nXY' | bazel run //examples/http/read
@@ -86,8 +86,8 @@ bazel test //examples/http/read:run_test
 
 What it assumes and uses:
 
-- **I/O.** It waits for the end of its input, with no time limit, so a sender that never closes keeps it waiting. An answer is written in several parts.
-- **Memory.** It holds the whole input in one `Vec`, one entry for each field in another, and about 64 KiB of text to be written. There is no limit on any of them. If it is refused memory, it [aborts](../../docs/REFERENCE.md#a-panic-aborts) with `SIGTRAP` (status 133 in a shell) and says nothing, and a system that runs short may kill it instead. Neither is an answer about the input. Under a `ulimit -v` too low for the 256 MiB of address space that an executable reserves, it dies by `SIGSEGV`.
+- **I/O.** It waits for the end of its input, with no time limit, so a sender that never closes keeps it waiting. A long answer is written in several parts.
+- **Memory.** It holds the whole input in one `Vec`, one entry for each field in another, and about 64 KiB of text to be written. There is no limit on the first two. If it is refused memory, it [aborts](../../docs/REFERENCE.md#a-panic-aborts) with `SIGTRAP` (status 133 in a shell) and says nothing, and a system that runs short may kill it instead. Neither is an answer about the input. Under a `ulimit -v` too low for the 256 MiB of address space that an executable reserves, it dies by `SIGSEGV`.
 - **Compiler and system.** It is built for x86-64 Linux only. A proof is worth what the checker, the compiler and the assumed contracts of the system are: see [what a verdict claims](../../docs/THREAT_MODEL.md).
 
 ## Where it is strict

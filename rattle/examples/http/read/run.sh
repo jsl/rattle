@@ -192,7 +192,8 @@ expect 2 'status incomplete
 end
 '
 for text in 'GET ' 'GET * HTTP/2' 'GET / HTTP/' 'GET / HTTP/1.' 'GET / HTTP/1.0' 'GET * HTTP/2.7\r\nA' \
-    'GET * HTTP/2.7\r\nA:' 'GET / HTTP/1.0\r\nHost: aaaaaaaaaaaaaaaaaaaaaaaaaa\r\n'; do
+    'GET * HTTP/2.7\r\nA:' 'GET / HTTP/1.0\r\nHost: aaaaaaaaaaaaaaaaaaaaaaaaaa\r\n' \
+    'GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n' 'GET / HTTP/1.1\r\nHost: a@b\r\n'; do
     printf "$text" > input
     expect 2 'status incomplete
 end
@@ -241,3 +242,11 @@ status=0
 "$read_request" < input > /dev/full 2> errors || status=$?
 [ "$status" = 4 ]
 [ "$(cat errors)" = 'read: cannot write standard output' ]
+# Nor can the answer to a refused or an unfinished input.
+for text in 'GET  HTTP' 'GET '; do
+    printf "$text" > input
+    status=0
+    "$read_request" < input > /dev/full 2> errors || status=$?
+    [ "$status" = 4 ]
+    [ "$(cat errors)" = 'read: cannot write standard output' ]
+done
