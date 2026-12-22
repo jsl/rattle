@@ -99,6 +99,77 @@ fn waits_for_the_rest_of_each_part() {
     assert!(length_of(b"GET * HTTP/2.7\r\nA:") == 0);
 }
 
+#[test]
+#[partial]
+fn refuses_where_a_weaker_check_would_go_on() {
+    // In the request line: a byte that is not the one space, the point or the LF after CR that belongs there.
+    assert!(length_of(b"GET /\x00") == 1);
+    assert!(length_of(b"GET\t/ HTTP/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET /\tHTTP/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1,0\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\x00") == 1);
+    // In a field line and the empty line: a space for the colon, no name, and CR without LF.
+    assert!(length_of(b"M-1 * HTTP/9.9\r\nh ") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\n:") == 1);
+    assert!(length_of(b"GET /a HTTP/1.1\r\nHost: a\r\x00") == 1);
+    assert!(length_of(b"GE / HTTP/1.0\r\n\r;") == 1);
+    // A byte just outside a class: in a method, a target and a value.
+    assert!(length_of(b"/") == 1);
+    assert!(length_of(b"GET \x7f HTTP/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\nX: \x7f\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\nX: \x0b\r\n\r\n") == 1);
+    // And in the value of Host: in a name, in an address and in a port.
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost:%a\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\nHost: [%]\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\nHost: a::\r\n\r\n") == 1);
+    // Names that are close to Host are not Host, so HTTP/1.1 has none.
+    assert!(length_of(b"GET / HTTP/1.1\r\nHostx: a\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHose: a\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nXost: a\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHxst: a\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHoxt: a\r\n\r\n") == 1);
+    // The name of the protocol in small letters, and the byte just below `0` in the place of each digit.
+    assert!(length_of(b"GET / http/1.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP//.0\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1./\r\n\r\n") == 1);
+    // The input only ran out, on either side of the point of a version.
+    assert!(length_of(b"GET / HTTP/") == 0);
+    assert!(length_of(b"GET / HTTP/1.") == 0);
+}
+
+/// The major and the minor number, as two digits of one number; 100 for no request.
+#[partial]
+fn version_of(input: &[u8]) -> u8 {
+    match parse(input) {
+        Parsed::Complete(request) => request.major * 10 + request.minor,
+        Parsed::Incomplete => 100,
+        Parsed::Refused => 100,
+    }
+}
+
+#[test]
+#[partial]
+fn reads_the_lowest_and_the_highest_version() {
+    // Neither needs a Host field, which only HTTP/1.1 does.
+    assert!(version_of(b"GET / HTTP/0.0\r\n\r\n") == 0);
+    assert!(version_of(b"GET / HTTP/0.1\r\n\r\n") == 1);
+    assert!(version_of(b"GET / HTTP/9.9\r\n\r\n") == 99);
+    assert!(length_of(b"GET / HTTP/0.0\r\n\r\n") == 18);
+    assert!(length_of(b"GET / HTTP/0.1\r\n\r\n") == 18);
+    assert!(length_of(b"GET / HTTP/9.9\r\n\r\n") == 18);
+}
+
+#[test]
+#[partial]
+fn leaves_any_bytes_after_the_head() {
+    // LF, a space and a byte that no part of a head may have here are not looked at.
+    assert!(length_of(b"GET / HTTP/1.0\r\n\r\n\n") == 18);
+    assert!(length_of(b"GET / HTTP/1.0\r\n\r\n ") == 18);
+    assert!(length_of(b"GET / HTTP/1.0\r\n\r\n\x80") == 18);
+    // A method that often has a body is read before any byte of one is there.
+    assert!(length_of(b"POST / HTTP/1.0\r\n\r\n") == 19);
+}
+
 /// Equal bytes stand at other places too, so these check the offsets and not the bytes at them.
 #[test]
 #[partial]
