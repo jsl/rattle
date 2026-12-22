@@ -66,13 +66,13 @@ end
 '
 
 # Another method, a longer target and other digits, with nothing after the head.
-printf 'DELETE /abc/d?e HTTP/3.8\r\n\r\n' > input
+printf 'DELETE /abc/d?e/ HTTP/3.8\r\n\r\n' > input
 expect 0 'status complete
 method 44454c455445
-target 2f6162632f643f65
+target 2f6162632f643f652f
 version 3 8
 fields 0
-consumed 28
+consumed 29
 suffix_len 0
 suffix -
 end
@@ -205,7 +205,10 @@ end
 
 # An empty method or target, a byte that does not belong, a version that is not HTTP/ and two digits, http in small
 # letters, LF or CR alone, no colon or name, a name that is close to Host, a value of Host that no name or address
-# has, and two Host fields. Some do not end a line. Each text is a format of printf.
+# has, and two Host fields. Some do not end a line. The last ones are whole requests but for one thing that a
+# lenient program might repair before it asks the parser: an empty line or a space before the request line, a
+# space too many in that line, a value that goes on in the next line, a space before the first field or before a
+# colon, and CR within a value. Each text is a format of printf.
 for text in \
     ' / HTTP/1.0\r\n\r\n' \
     'GET  HTTP/1.0\r\n\r\n' \
@@ -248,7 +251,17 @@ for text in \
     'GET / HTTP/1.1\r\nHost: a\r\nHost: a\r\n\r\n' \
     'GET / http/1.0\r\n\r\n' \
     'GET / HTTP//.0\r\n\r\n' \
-    'GET / HTTP/1./\r\n\r\n'; do
+    'GET / HTTP/1./\r\n\r\n' \
+    '\r\nGET / HTTP/1.0\r\n\r\n' \
+    '\nGET / HTTP/1.0\r\n\r\n' \
+    ' GET / HTTP/1.0\r\n\r\n' \
+    'GET  / HTTP/1.0\r\n\r\n' \
+    'GET /  HTTP/1.0\r\n\r\n' \
+    'GET / HTTP/1.0 \r\n\r\n' \
+    'GET / HTTP/1.0\r\nX: a\r\n b\r\n\r\n' \
+    'GET / HTTP/1.0\r\n X: a\r\n\r\n' \
+    'GET / HTTP/1.0\r\nX : a\r\n\r\n' \
+    'GET / HTTP/1.0\r\nX: a\rb\r\n\r\n'; do
     printf "$text" > input
     expect 1 'status refused
 end
