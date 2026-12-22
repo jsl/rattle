@@ -11,6 +11,7 @@ pub mod Shapes
 pub mod Slices
 pub mod Starts
 pub mod Theorems
+pub mod Witnesses
 pub mod Wholes
 
 use Rattle.request.crate.needs as needs

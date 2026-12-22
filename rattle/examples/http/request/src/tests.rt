@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `parse` run on written-out inputs, one group for each of its results.
+
+use crate::{Parsed, parse};
+
+#[partial]
+fn length_of(input: &[u8]) -> usize {
+    match parse(input) {
+        Parsed::Complete(request) => request.length,
+        Parsed::Incomplete => 0,
+        Parsed::Refused => 1,
+    }
+}
+
+#[test]
+#[partial]
+fn reads_a_request_and_leaves_what_follows() {
+    let input = b"GET /a HTTP/1.1\r\nHost: a\r\nX: \t b  c \t\r\n\r\nbody";
+    match parse(input) {
+        Parsed::Complete(request) => {
+            assert!(request.length == 41);
+            assert!(request.method.start == 0 && request.method.end == 3);
+            assert!(request.target.start == 4 && request.target.end == 6);
+            assert!(request.major == 1 && request.minor == 1);
+            assert!(request.fields.len() == 2);
+            assert!(request.fields[0].name.start == 17 && request.fields[0].name.end == 21);
+            assert!(request.fields[0].value.start == 23 && request.fields[0].value.end == 24);
+            assert!(request.fields[1].name.start == 26 && request.fields[1].name.end == 27);
+            assert!(request.fields[1].value.start == 31 && request.fields[1].value.end == 35);
+        }
+        Parsed::Incomplete => assert!(false),
+        Parsed::Refused => assert!(false),
+    }
+}
+
+#[test]
+#[partial]
+fn keeps_the_rule_for_the_host() {
+    // One in HTTP/1.1, none or one in HTTP/1.0, in any case of letters.
+    assert!(length_of(b"GET / HTTP/1.0\r\n\r\n") == 18);
+    assert!(length_of(b"GET / HTTP/1.2\r\n\r\n") == 18);
+    assert!(length_of(b"GET / HTTP/1.1\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nhOsT: a.b-c_d~:80\r\n\r\n") == 37);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost:\r\n\r\n") == 25);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: [::1]:8\r\n\r\n") == 33);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: a\r\nHOST: a\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.0\r\nHost: a\r\nHost: a\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: a b\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: a:b\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: []\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: [::1\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: [::1]x\r\n\r\n") == 1);
+}
+
+#[test]
+#[partial]
+fn tells_unfinished_from_refused() {
+    assert!(length_of(b"") == 0);
+    assert!(length_of(b"GET / HT") == 0);
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: a\r\n\r") == 0);
+    // No continuation of this is a request, but it is not decided until the head has ended.
+    assert!(length_of(b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n") == 0);
+    assert!(length_of(b"GET  / HTTP/1.1\r\n\r\n") == 1);
+    assert!(length_of(b"GET / HTTP/1.1\nHost: a\r\n\r\n") == 1);
+}

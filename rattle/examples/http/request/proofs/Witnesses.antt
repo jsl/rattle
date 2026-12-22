@@ -1,0 +1,145 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Written-out inputs for which the public theorems say something. For each, `ParseOutcome` leaves `parse` one
+-- result only, so none of the three results is empty talk.
+
+from Prim.Native.Nat use ℕ
+from RattleHttp.Grammar use Head, IsHead
+from RattleHttp.Heads use head_complete
+from RattleHttp.Reading use head
+from RattleHttp.Requests use IsRequest, computes, request, request_sound
+from Rattle.request.specs use ParseOutcome, head_of
+from Rattle.request.types use head-Parsed, head-Request
+from Rattle.request.crate.proofs.Request use complete
+from native.List use drop, length
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+some_is_not_none : {A : Type 0} (x : A) → some x ≢ none
+some_is_not_none x is = cc only is
+
+-- ---- Complete: a request with a Host and a field with blanks around its value, and bytes after it
+
+pub front : List ℕ
+front = bytes "GET /a HTTP/1.1\r\nHost: a\r\nX: \t b  c \t\r\n\r\n"
+
+pub wanted : Head
+wanted = record {
+  method = bytes "GET";
+  target = bytes "/a";
+  major = 1;
+  minor = 1;
+  fields = [
+    record { name = bytes "Host"; value = bytes "a" },
+    record { name = bytes "X"; value = bytes "b  c" },
+  ];
+}
+
+front_is_read : request front ≡ some (wanted, [])
+unfolding front wanted computes
+front_is_read = refl
+
+pub front_is_request : IsRequest front wanted
+front_is_request =
+    let it = request_sound front wanted [] front_is_read in
+    let same : front ≡ it.0 = it.1 ∙ append-nil it.0 in
+    subst (λ text. IsRequest text wanted) (sym same) it.2
+
+pub reads_one : (result : head-Parsed)
+    → ParseOutcome (front ++ bytes "body") result
+    → (found : head-Request)
+      × (result ≡ head-Parsed.Complete found)
+      × (head_of (front ++ bytes "body") found ≡ wanted)
+      × (found.length ≡ length front)
+      × (drop found.length (front ++ bytes "body") ≡ bytes "body")
+reads_one result outcome =
+    complete (front ++ bytes "body") result outcome front (bytes "body") wanted refl front_is_request
+
+-- ---- Incomplete: an input that ends inside the version
+
+pub unfinished : List ℕ
+unfinished = bytes "GET / HT"
+
+unfinished_has_none : request unfinished ≡ none
+unfolding unfinished computes
+unfinished_has_none = refl
+
+unfinished_goes_on : request (unfinished ++ bytes "TP/1.0\r\n\r\n")
+    ≡ some
+      (record { method = bytes "GET"; target = bytes "/"; major = 1; minor = 0; fields = []; }, [])
+unfolding unfinished computes
+unfinished_goes_on = refl
+
+pub leaves_one_open : (result : head-Parsed)
+    → ParseOutcome unfinished result
+    → result ≡ head-Parsed.Incomplete
+leaves_one_open head-Parsed.Incomplete outcome = refl
+leaves_one_open (head-Parsed.Complete found) outcome =
+    absurd (some_is_not_none _ (sym outcome.0 ∙ unfinished_has_none))
+leaves_one_open head-Parsed.Refused outcome =
+    absurd (some_is_not_none _ (sym unfinished_goes_on ∙ outcome (bytes "TP/1.0\r\n\r\n")))
+
+-- ---- Refused for the Host: the head has ended, and it has two Host fields
+
+pub two_hosts : List ℕ
+two_hosts = bytes "GET / HTTP/1.1\r\nHost: a\r\nHost: a\r\n\r\n"
+
+pub two_hosts_head : Head
+two_hosts_head = record {
+  method = bytes "GET";
+  target = bytes "/";
+  major = 1;
+  minor = 1;
+  fields = [
+    record { name = bytes "Host"; value = bytes "a" },
+    record { name = bytes "Host"; value = bytes "a" },
+  ];
+}
+
+-- it is a head, so the refusal is for the rule of `request` and nothing else
+pub two_hosts_is_a_head : head two_hosts ≡ some (two_hosts_head, [])
+unfolding two_hosts two_hosts_head computes
+two_hosts_is_a_head = refl
+
+two_hosts_has_none : request two_hosts ≡ none
+unfolding two_hosts computes
+two_hosts_has_none = refl
+
+pub refuses_two_hosts : (result : head-Parsed)
+    → ParseOutcome two_hosts result
+    → result ≡ head-Parsed.Refused
+refuses_two_hosts head-Parsed.Refused outcome = refl
+refuses_two_hosts (head-Parsed.Complete found) outcome =
+    absurd (some_is_not_none _ (sym outcome.0 ∙ two_hosts_has_none))
+refuses_two_hosts head-Parsed.Incomplete outcome =
+    absurd (some_is_not_none _ (sym two_hosts_is_a_head ∙ outcome.1.0))
+
+-- ---- Refused for the syntax: two spaces after the method
+
+pub two_spaces : List ℕ
+two_spaces = bytes "GET  / HTTP/1.1\r\n\r\n"
+
+-- however the input goes on, no head starts it
+two_spaces_never : (more : List ℕ) → head (two_spaces ++ more) ≡ none
+unfolding two_spaces computes
+two_spaces_never more = refl
+
+two_spaces_has_none : request two_spaces ≡ none
+unfolding two_spaces computes
+two_spaces_has_none = refl
+
+pub refuses_two_spaces : (result : head-Parsed)
+    → ParseOutcome two_spaces result
+    → result ≡ head-Parsed.Refused
+refuses_two_spaces head-Parsed.Refused outcome = refl
+refuses_two_spaces (head-Parsed.Complete found) outcome =
+    absurd (some_is_not_none _ (sym outcome.0 ∙ two_spaces_has_none))
+refuses_two_spaces head-Parsed.Incomplete outcome =
+    let later = outcome.1.1 in
+    let read : head ((two_spaces ++ later.0) ++ []) ≡ some (later.1, []) =
+      head_complete (two_spaces ++ later.0) later.1 [] later.2 in
+    absurd (some_is_not_none _
+      (sym (ap head (sym (append-nil (two_spaces ++ later.0))) ∙ read) ∙ two_spaces_never later.0))
